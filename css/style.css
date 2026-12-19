@@ -1484,3 +1484,18 @@ select.field-input option {
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
   border-radius: 8px;
 }
+
+/* Restored-draft banner (#5) */
+.draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent-2);
+  border-radius: 10px;
+  background: var(--accent-2-dim);
+  font-size: 0.82rem;
+  color: var(--text);
+}

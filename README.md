@@ -14,6 +14,7 @@ Calculate your GPA, track it across semesters, and plan the grades you need to r
 - Save semesters, then view, rename or delete them
 - Cumulative GPA (CGPA) with an improving / stable / declining trend
 - Undo for course edits
+- **Autosave:** the unsaved semester is kept in your browser and restored after a reload, with a banner to discard it
 
 **Plan**
 - **Target planner:** pick a class of degree or a GPA and see the average you need across your planned courses, with example grade combinations. It tells you plainly when a target cannot be reached.

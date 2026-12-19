@@ -151,6 +151,12 @@
         </div>
       </div>
 
+      <!-- Shown when an unsaved draft was restored on load (#5) -->
+      <div class="draft-banner hidden" id="draft-banner" role="status">
+        <span>Restored your unsaved semester.</span>
+        <button class="btn btn-ghost btn-sm" id="discard-draft-btn" type="button">Discard draft</button>
+      </div>
+
       <!-- Hidden import input -->
       <input type="file" id="import-file" accept=".csv,.json" hidden aria-hidden="true" />
 
