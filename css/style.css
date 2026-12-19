@@ -1519,3 +1519,18 @@ select.field-input option {
   font-size: 0.82rem;
   color: var(--text);
 }
+
+
+/* History search / sort / filter (#14) */
+.history-controls {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.history-controls .field-input { width: auto; min-width: 0; }
+.history-controls #history-search { width: 100%; }
+@media (max-width: 640px) {
+  .history-controls { grid-template-columns: 1fr 1fr; }
+  .history-controls #history-search { grid-column: 1 / -1; }
+}
