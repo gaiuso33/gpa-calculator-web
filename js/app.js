@@ -789,7 +789,7 @@ const Draft = {
   },
 
   /** Write the draft now. Returns true if a draft was stored. Fails silently: autosave must never nag. */
-  save(courses = State.courses, scale = State.scale) {
+  save(courses = State.courses, scale = State.scale, editingId = State.editingId) {
     try {
       if (this._isBlank(courses)) {
         localStorage.removeItem(DRAFT_KEY);
@@ -798,6 +798,7 @@ const Draft = {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({
         v: 1,
         scale,
+        editingId: editingId || null,          // which saved semester these rows came from, if any (#6)
         savedAt: new Date().toISOString(),
         courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade })),
       }));
@@ -820,7 +821,7 @@ const Draft = {
         .filter(c => c && typeof c === 'object')
         .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade) }));
       if (this._isBlank(courses)) return null;
-      return { scale: str(d.scale), courses };
+      return { scale: str(d.scale), editingId: str(d.editingId), courses };
     } catch (err) {
       console.warn('GPA Pro: ignoring unreadable draft', err);
       return null;
@@ -838,6 +839,9 @@ const Draft = {
       courses = Scales.reconcileGrades(courses, State.scale).courses;   // scale was deleted: drop grades that no longer exist
     }
     State.courses = courses.map(c => ({ id: State.nextId(), ...c }));
+    // Keep "editing a saved semester" only if that semester still exists (Update may also change its scale)
+    const target = d.editingId && Storage.loadSemesters().find(x => x.id === d.editingId);
+    State.editingId = target ? target.id : null;
     return true;
   },
 
@@ -2267,6 +2271,7 @@ function setEditBanner(name) {
 function endEditing() {
   State.editingId = null;
   setEditBanner(null);
+  Draft.schedule();                    // the draft no longer points at a saved semester
 }
 
 /** Load a saved semester into the calculator. Saving then updates that entry. */
@@ -2844,6 +2849,9 @@ const App = {
         addCourse();
       }
       UI.els.draftBanner?.classList.toggle('hidden', !restored);
+      if (restored && State.editingId) {
+        setEditBanner(Storage.loadSemesters().find(x => x.id === State.editingId)?.name);
+      }
       Draft.arm();
       UI.renderHistory();
       CGPA.updateDisplay();
