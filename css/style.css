@@ -1485,6 +1485,14 @@ select.field-input option {
   border-radius: 8px;
 }
 
+/* Undo / redo group in the action bar (#7) */
+.action-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
 /* Restored-draft banner (#5) */
 .draft-banner {
   display: flex;

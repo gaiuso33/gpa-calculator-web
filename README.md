@@ -13,8 +13,7 @@ Calculate your GPA, track it across semesters, and plan the grades you need to r
 **Track**
 - Save semesters, then view, rename or delete them
 - Cumulative GPA (CGPA) with an improving / stable / declining trend
-- Undo for course edits
-- **Autosave:** the unsaved semester is kept in your browser and restored after a reload, with a banner to discard it
+- Undo and redo for course edits
 
 **Plan**
 - **Target planner:** pick a class of degree or a GPA and see the average you need across your planned courses, with example grade combinations. It tells you plainly when a target cannot be reached.
@@ -57,6 +56,7 @@ You can also open the folder with any static server, for example the VS Code **L
 | `Ctrl/Cmd + S` | Save the semester |
 | `Ctrl/Cmd + E` | Export CSV |
 | `Ctrl/Cmd + Z` | Undo |
+| `Ctrl/Cmd + Shift + Z` (or `Ctrl + Y`) | Redo |
 | `Ctrl/Cmd + R` | Reset the semester |
 | `Esc` | Close any dialog |
 
@@ -151,7 +151,7 @@ gpa-calculator-web/
 | `Calculator` | GPA maths, classification, retake rules |
 | `Storage` | `localStorage` access, semesters, backup and restore |
 | `Export` / `Import` | CSV and PDF export; CSV and JSON import |
-| `UndoManager` | Undo for course edits |
+| `UndoManager` | Undo and redo for course edits |
 | `CGPA` | Cumulative GPA and trend |
 | `Planner` | Target planner |
 | `Scales` | Plus/minus and custom scale management |

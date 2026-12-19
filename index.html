@@ -187,9 +187,17 @@
 
       <!-- Action Bar -->
       <div class="action-bar">
-        <button class="btn btn-danger-ghost" id="reset-btn" title="Clear all courses (Ctrl+R)">
-          <span aria-hidden="true">↺</span> Reset
-        </button>
+        <div class="action-left">
+          <button class="btn btn-danger-ghost" id="reset-btn" title="Clear all courses (Ctrl+R)">
+            <span aria-hidden="true">↺</span> Reset
+          </button>
+          <button class="btn btn-ghost" id="undo-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+            <span aria-hidden="true">↶</span> Undo
+          </button>
+          <button class="btn btn-ghost" id="redo-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+            <span aria-hidden="true">↷</span> Redo
+          </button>
+        </div>
         <div class="action-right">
           <button class="btn btn-success" id="save-btn" title="Save semester to history (Ctrl+S)">
             <span aria-hidden="true">💾</span> Save Semester
@@ -402,7 +410,7 @@
       document.addEventListener('DOMContentLoaded', () => {
         setTimeout(() => {
           console.log('%c🎓 GPA Calculator Pro — Keyboard Shortcuts', 'font-size: 16px; font-weight: bold; color: #34d399;');
-          console.log('%cCtrl+N: Add new course\nCtrl+S: Save semester\nCtrl+E: Export CSV\nCtrl+Z: Undo\nCtrl+R: Reset\nEsc: Close modals', 'font-size: 12px; color: #8895af;');
+          console.log('%cCtrl+N: Add new course\nCtrl+S: Save semester\nCtrl+E: Export CSV\nCtrl+Z: Undo\nCtrl+Shift+Z: Redo\nCtrl+R: Reset\nEsc: Close modals', 'font-size: 12px; color: #8895af;');
           localStorage.setItem('gpa_shortcuts_shown', '1');
         }, 500);
       });

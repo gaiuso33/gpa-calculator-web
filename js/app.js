@@ -3,7 +3,7 @@
  * ============================================================
  * Architecture: Module-object pattern with improvements:
  * - Global error handling with try-catch blocks
- * - Keyboard shortcuts (Ctrl+N, Ctrl+S, Ctrl+E, Ctrl+Z, Escape)
+ * - Keyboard shortcuts (Ctrl+N, Ctrl+S, Ctrl+E, Ctrl+Z, Ctrl+Shift+Z, Escape)
  * - SVG ring animations for smooth GPA updates
  * - Enhanced input validation with edge cases
  * - CSV & JSON import functionality
@@ -688,42 +688,68 @@ const Import = {
 
 const UndoManager = {
   stack: [],
+  redoStack: [],
   maxSize: 20,
 
-  /**
-   * Save current state snapshot for undo
-   */
-  saveState() {
-    const snapshot = {
+  _snapshot() {
+    return {
       courses: JSON.parse(JSON.stringify(State.courses)),
       scale: State.scale,
-      timestamp: Date.now()
+      timestamp: Date.now(),
     };
+  },
 
-    this.stack.push(snapshot);
-
-    if (this.stack.length > this.maxSize) {
-      this.stack.shift();
-    }
+  _apply(snapshot) {
+    State.courses = JSON.parse(JSON.stringify(snapshot.courses));
+    State.scale = snapshot.scale;
+    UI.renderCourseList();
+    UI.updateDashboard();
+    this.updateButtons();
   },
 
   /**
-   * Restore previous state
+   * Save the current state for undo. Call this BEFORE making an edit.
+   * A new edit invalidates anything that could have been redone.
    */
+  saveState() {
+    this.stack.push(this._snapshot());
+    if (this.stack.length > this.maxSize) this.stack.shift();
+    this.redoStack = [];
+    this.updateButtons();
+  },
+
+  /** Restore the previous state; the state being left becomes redoable. */
   undo() {
     if (this.stack.length === 0) {
       UI.toast('Nothing to undo', 'info');
-      return;
+      return false;
     }
-
-    const previousState = this.stack.pop();
-    State.courses = JSON.parse(JSON.stringify(previousState.courses));
-    State.scale = previousState.scale;
-
-    UI.renderCourseList();
-    UI.updateDashboard();
+    this.redoStack.push(this._snapshot());
+    if (this.redoStack.length > this.maxSize) this.redoStack.shift();
+    this._apply(this.stack.pop());
     UI.toast('Changes undone', 'success');
-  }
+    return true;
+  },
+
+  /** Re-apply the change that was last undone. */
+  redo() {
+    if (this.redoStack.length === 0) {
+      UI.toast('Nothing to redo', 'info');
+      return false;
+    }
+    this.stack.push(this._snapshot());
+    if (this.stack.length > this.maxSize) this.stack.shift();
+    this._apply(this.redoStack.pop());
+    UI.toast('Change redone', 'success');
+    return true;
+  },
+
+  /** Enable / disable the Undo and Redo buttons to match the stacks. */
+  updateButtons() {
+    const { undoBtn, redoBtn } = UI.els || {};
+    if (undoBtn) undoBtn.disabled = this.stack.length === 0;
+    if (redoBtn) redoBtn.disabled = this.redoStack.length === 0;
+  },
 };
 
 
@@ -2222,6 +2248,8 @@ function wireEvents() {
 
     /* ── Reset ── */
     els.resetBtn.addEventListener('click', resetSemester);
+    els.undoBtn?.addEventListener('click', () => UndoManager.undo());
+    els.redoBtn?.addEventListener('click', () => UndoManager.redo());
     els.discardDraftBtn?.addEventListener('click', discardDraft);
 
     /* ── Save Semester ── */
@@ -2536,10 +2564,13 @@ function wireEvents() {
           Export.toCSV(State.courses, result, State.scale);
         }
 
-        // Ctrl/Cmd + Z = Undo
-        if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+        // Ctrl/Cmd + Z = Undo; Ctrl/Cmd + Shift + Z (or Ctrl + Y) = Redo
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
           e.preventDefault();
           UndoManager.undo();
+        } else if ((e.ctrlKey || e.metaKey) && ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y')) {
+          e.preventDefault();
+          UndoManager.redo();
         }
 
         // Ctrl/Cmd + R = Reset semester
@@ -2630,6 +2661,8 @@ const App = {
         historyCount: document.getElementById('history-count'),
         clearHistoryBtn: document.getElementById('clear-history-btn'),
 
+        undoBtn: document.getElementById('undo-btn'),
+        redoBtn: document.getElementById('redo-btn'),
         draftBanner: document.getElementById('draft-banner'),
         discardDraftBtn: document.getElementById('discard-draft-btn'),
 
@@ -2673,6 +2706,7 @@ const App = {
       Draft.arm();
       UI.renderHistory();
       CGPA.updateDisplay();
+      UndoManager.updateButtons();
 
       console.log('✅ GPA Calculator Pro enhanced edition initialised.');
       UI.toast(restored ? 'Restored your unsaved semester.' : 'Ready to calculate! Use Ctrl+N to add courses.', 'info');
