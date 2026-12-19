@@ -97,6 +97,7 @@ const State = {
   courses: [],
   scale: '5.0',
   repeatRule: 'all',
+  editingId: null,            // id of the saved semester loaded for editing (#6)
   theme: 'dark',
   _idCounter: 0,
 
@@ -314,7 +315,7 @@ const Storage = {
   addSemester(name, courses, result, scale) {
     const semesters = this.loadSemesters();
     const entry = {
-      id: `sem_${Date.now()}`,
+      id: `sem_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,   // random suffix: two saves in one millisecond must not share an id (updateSemester finds by id)
       name: name.trim(),
       scale,
       gpa: result.gpa,
@@ -326,6 +327,23 @@ const Storage = {
     semesters.unshift(entry);
     this.saveSemesters(semesters);
     return entry;
+  },
+
+  /** Overwrite a saved semester in place (keeps its id, position and saved date). Returns it, or null if it no longer exists. */
+  updateSemester(id, name, courses, result, scale) {
+    const semesters = this.loadSemesters();
+    const target = semesters.find(s => s.id === id);
+    if (!target) return null;
+    Object.assign(target, {
+      name: name.trim(),
+      scale,
+      gpa: result.gpa,
+      totalUnits: result.totalUnits,
+      totalPoints: result.totalPoints,
+      courses: courses.map(c => ({ ...c })),
+    });
+    this.saveSemesters(semesters);
+    return target;
   },
 
   deleteSemester(id) {
@@ -1590,6 +1608,7 @@ const UI = {
           <div class="history-card-gpa">${sem.gpa.toFixed(2)}</div>
           <div class="history-card-actions">
             <button class="btn btn-outline btn-sm" data-action="view"   data-id="${sem.id}" title="View details">View</button>
+            <button class="btn btn-outline btn-sm" data-action="edit"   data-id="${sem.id}" title="Load into the calculator to edit">Edit</button>
             <button class="btn btn-ghost   btn-sm" data-action="rename" data-id="${sem.id}" title="Rename">✏️</button>
             <button class="btn btn-danger-ghost btn-sm" data-action="delete" data-id="${sem.id}" title="Delete">🗑️</button>
           </div>
@@ -1727,7 +1746,15 @@ const UI = {
   /* ── SAVE MODAL ── */
 
   openSaveModal() {
-    this.els.semesterNameInput.value = '';
+    // When editing a saved semester, offer "Update" (default) or "Save as new" (#6)
+    const editing = State.editingId ? Storage.loadSemesters().find(s => s.id === State.editingId) : null;
+    document.getElementById('save-modal-title').textContent = editing ? '💾 Update Semester' : '💾 Save Semester';
+    document.getElementById('save-modal-desc').textContent = editing
+      ? `You are editing "${editing.name}". Update it, or save these courses as a new semester.`
+      : 'Give this semester a name (e.g. "200L First Semester").';
+    this.els.modalConfirm.textContent = editing ? 'Update' : 'Save';
+    document.getElementById('modal-save-new').classList.toggle('hidden', !editing);
+    this.els.semesterNameInput.value = editing ? editing.name : '';
     this.els.semesterNameError.textContent = '';
     this.els.saveModal.hidden = false;
     document.body.style.overflow = 'hidden';
@@ -2211,6 +2238,7 @@ function resetSemester() {
 
     setTimeout(() => {
       State.courses = [];
+      endEditing();
       UI.els.courseList.innerHTML = '';
       UI.els.emptyState.classList.remove('hidden');
       UI.els.courseCount.textContent = '0 courses';
@@ -2225,6 +2253,56 @@ function resetSemester() {
   }
 }
 
+
+/* ── Edit a saved semester (#6) ── */
+
+function setEditBanner(name) {
+  const banner = document.getElementById('edit-banner');
+  if (!banner) return;
+  banner.classList.toggle('hidden', !name);
+  const text = document.getElementById('edit-banner-text');
+  if (text) text.textContent = name ? `Editing "${name}" — Save will update it (or save as new).` : '';
+}
+
+function endEditing() {
+  State.editingId = null;
+  setEditBanner(null);
+}
+
+/** Load a saved semester into the calculator. Saving then updates that entry. */
+function editSemester(id) {
+  try {
+    const sem = Storage.loadSemesters().find(s => s.id === id);
+    if (!sem) return;
+    if (!GRADE_SCALES[sem.scale]) {
+      UI.toast('This semester uses a grading scale that no longer exists, so it cannot be edited.', 'error');
+      return;
+    }
+    syncStateFromDOM();
+    const hasWork = State.courses.some(c => c.title || c.code || c.unit || c.grade);
+    if (hasWork && !confirm(`Replace the courses in the calculator with "${sem.name}"?`)) return;
+
+    UndoManager.saveState();
+    State.scale = sem.scale;
+    State.courses = (sem.courses || []).map(c => ({
+      id: State.nextId(),
+      title: c.title || '', code: c.code || '', unit: c.unit || '', grade: c.grade || '',
+    }));
+    State.editingId = sem.id;
+    Storage.saveScale(State.scale);
+    UI.populateScaleSelect();
+    UI.els.scaleLabel.textContent = `/ ${GRADE_SCALES[State.scale].max}`;
+    UI.renderCourseList();
+    UI.updateDashboard();
+    UI.populatePlannerTargets();
+    setEditBanner(sem.name);
+    document.querySelector('.calculator-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    UI.toast(`Editing "${sem.name}"`, 'info');
+  } catch (err) {
+    console.error('Edit semester error:', err);
+    UI.toast('Could not open this semester for editing', 'error');
+  }
+}
 
 /** Throw away the restored draft and start empty. Undoable (Ctrl+Z). (#5) */
 function discardDraft() {
@@ -2248,7 +2326,7 @@ function discardDraft() {
    13. SAVE SEMESTER FLOW
    ============================================================ */
 
-function confirmSave() {
+function confirmSave(asNew = false) {
   try {
     const name = UI.els.semesterNameInput.value.trim();
     const errEl = UI.els.semesterNameError;
@@ -2273,11 +2351,17 @@ function confirmSave() {
       return;
     }
 
-    Storage.addSemester(name, State.courses, result, State.scale);
+    let updated = null;
+    if (State.editingId && !asNew) {
+      updated = Storage.updateSemester(State.editingId, name, State.courses, result, State.scale);
+      if (!updated) UI.toast('The semester you were editing no longer exists, so it was saved as a new one.', 'info');
+    }
+    if (!updated) Storage.addSemester(name, State.courses, result, State.scale);
+    if (!updated || asNew) endEditing();            // new entry: stop treating the old one as "being edited"
     UI.closeSaveModal();
     UI.renderHistory();
-    CGPA.updateDisplay();
-    UI.toast(`"${name}" saved!`, 'success');
+    CGPA.updateDisplay();                           // CGPA and trend recalculate from storage
+    UI.toast(updated ? `"${name}" updated!` : `"${name}" saved!`, 'success');
 
   } catch (err) {
     console.error('Confirm save error:', err);
@@ -2377,11 +2461,13 @@ function wireEvents() {
       }
     });
     /* ── Modal buttons ── */
-    els.modalConfirm.addEventListener('click', confirmSave);
+    els.modalConfirm.addEventListener('click', () => confirmSave(false));
+    document.getElementById('modal-save-new')?.addEventListener('click', () => confirmSave(true));
+    document.getElementById('stop-edit-btn')?.addEventListener('click', endEditing);
     els.modalCancel.addEventListener('click', () => UI.closeSaveModal());
 
     els.semesterNameInput.addEventListener('keydown', e => {
-      if (e.key === 'Enter') confirmSave();
+      if (e.key === 'Enter') confirmSave(false);
       if (e.key === 'Escape') UI.closeSaveModal();
     });
 
@@ -2495,6 +2581,7 @@ function wireEvents() {
         }
         if (confirm(`Delete all ${sems.length} saved semester(s)?`)) {
           Storage.saveSemesters([]);
+          endEditing();
           UI.renderHistory();
           CGPA.updateDisplay();
           UI.toast('History cleared.', 'success');
@@ -2557,6 +2644,8 @@ function wireEvents() {
 
         if (btn.dataset.action === 'view') {
           UI.openViewModal(id);
+        } else if (btn.dataset.action === 'edit') {
+          editSemester(id);
         } else if (btn.dataset.action === 'rename') {
           UI.openRenameModal(id);
         } else if (btn.dataset.action === 'delete') {
@@ -2564,6 +2653,7 @@ function wireEvents() {
           const target = sems.find(s => s.id === id);
           if (target && confirm(`Delete "${target.name}"?`)) {
             Storage.deleteSemester(id);
+            if (State.editingId === id) endEditing();
             UI.renderHistory();
             CGPA.updateDisplay();
             UI.toast(`"${target.name}" deleted.`, 'info');

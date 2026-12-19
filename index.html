@@ -132,6 +132,12 @@
     <!-- ── Calculator Section ── -->
     <section class="calculator-section" aria-label="Course entry">
 
+      <!-- Shown while a saved semester is loaded for editing (#6) -->
+      <div class="edit-banner hidden" id="edit-banner" role="status">
+        <span id="edit-banner-text"></span>
+        <button class="btn btn-ghost btn-sm" id="stop-edit-btn" type="button">Stop editing</button>
+      </div>
+
       <div class="section-header">
         <div>
           <h2 class="section-title">Courses</h2>
@@ -275,7 +281,7 @@
   <div class="modal-overlay" id="save-modal" role="dialog" aria-modal="true" aria-labelledby="save-modal-title" hidden>
     <div class="modal">
       <h3 class="modal-title" id="save-modal-title">💾 Save Semester</h3>
-      <p class="modal-desc">Give this semester a name (e.g. "200L First Semester").</p>
+      <p class="modal-desc" id="save-modal-desc">Give this semester a name (e.g. "200L First Semester").</p>
       <div class="form-group">
         <input type="text" id="semester-name-input" class="modal-input" placeholder="Semester name…" maxlength="60"
           autocomplete="off" />
@@ -283,6 +289,7 @@
       </div>
       <div class="modal-actions">
         <button class="btn btn-ghost" id="modal-cancel">Cancel</button>
+        <button class="btn btn-outline hidden" id="modal-save-new" type="button">Save as new</button>
         <button class="btn btn-success" id="modal-confirm">Save</button>
       </div>
     </div>
