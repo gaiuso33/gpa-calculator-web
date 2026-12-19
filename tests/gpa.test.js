@@ -270,3 +270,46 @@ describe('Storage backup & restore', () => {
     assert.equal(c[0].grade, '');
   });
 });
+
+/* ─────────────── CGPA breakdown across scales (GitHub #13) ─────────────── */
+describe('CGPA.breakdown', () => {
+  const save = (name, courses, scale = '5.0') =>
+    app.Storage.addSemester(name, courses, app.Calculator.calculate(courses, scale), scale);
+
+  it('is empty with no semesters', () => {
+    assert.deepEqual(app.CGPA.breakdown('5.0'), []);
+  });
+
+  it('gives each scale its own CGPA, active scale first', () => {
+    save('A', [course(3, 'A')], '5.0');         // 5.0
+    save('B', [course(3, 'B')], '4.0');         // 3.0 on 4.0
+    save('C', [course(1, 'A')], '4.0');         // 4.0 on 4.0 → pooled (9+4)/4 = 3.25
+    const rows = app.CGPA.breakdown('4.0');
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].scale, '4.0');
+    assert.equal(rows[0].active, true);
+    assert.equal(rows[0].saved, 2);
+    assert.equal(rows[0].cgpa, 3.25);
+    assert.equal(rows[1].scale, '5.0');
+    assert.equal(rows[1].active, false);
+    assert.equal(rows[1].cgpa, 5);
+  });
+
+  it('agrees with CGPA.calculate for the active scale', () => {
+    save('A', [course(3, 'A')], '5.0');
+    save('B', [course(3, 'B')], '4.0');
+    const active = app.CGPA.breakdown('5.0').find(r => r.active);
+    assert.equal(active.cgpa, app.CGPA.calculate('5.0').cgpa);
+  });
+
+  it('flags semesters on a scale that no longer exists instead of dropping them', () => {
+    save('A', [course(3, 'A')], '5.0');
+    const sems = JSON.parse(app.store.get('gpapro_semesters'));
+    sems.push({ ...sems[0], id: 'sem_x', name: 'Old', scale: 'gone_scale' });
+    app.store.set('gpapro_semesters', JSON.stringify(sems));
+    const gone = app.CGPA.breakdown('5.0').find(r => r.scale === 'gone_scale');
+    assert.equal(gone.known, false);
+    assert.equal(gone.saved, 1);
+    assert.equal(gone.count, 0);
+  });
+});
