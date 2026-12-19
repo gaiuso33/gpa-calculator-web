@@ -20,7 +20,7 @@ function loadApp(opts = {}) {
       clear: () => store.clear(),
     },
     window:   { addEventListener: noop },
-    document: { addEventListener: noop },
+    document: { addEventListener: noop, ...(opts.document || {}) },
   };
   vm.createContext(sandbox);
 

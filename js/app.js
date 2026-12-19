@@ -1681,6 +1681,7 @@ const UI = {
 
       const classInfo = Calculator.classify(sem.gpa, sem.scale);
       if (!GRADE_SCALES[sem.scale]) { this.toast('This semester uses a scale that is not installed', 'error'); return; }
+      const scaleLabel = GRADE_SCALES[sem.scale].label;
 
       this.els.viewModalTitle.textContent = sem.name;
 
