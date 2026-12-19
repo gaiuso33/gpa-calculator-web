@@ -1519,3 +1519,12 @@ select.field-input option {
   font-size: 0.82rem;
   color: var(--text);
 }
+
+
+/* Units kept out of GPA by course status (#8) */
+.stat-sub {
+  margin-top: 4px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}

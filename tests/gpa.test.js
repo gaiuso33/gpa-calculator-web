@@ -12,7 +12,8 @@ const course = (unit, grade, title = 'Course') => ({ title, code: '', unit: Stri
 describe('Calculator.calculate', () => {
   it('returns zeros for no courses', () => {
     assert.deepEqual(app.Calculator.calculate([], '5.0'),
-      { gpa: 0, totalUnits: 0, totalPoints: 0, validCount: 0 });
+      { gpa: 0, totalUnits: 0, totalPoints: 0, validCount: 0,
+        otherUnits: { pass: 0, audit: 0, withdrawn: 0, inprogress: 0 } });
   });
 
   it('weights grade points by units (5.0 scale)', () => {

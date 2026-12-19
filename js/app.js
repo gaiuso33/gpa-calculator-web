@@ -86,6 +86,22 @@ const STORAGE_KEY = 'gpapro_semesters';
 const THEME_KEY = 'gpapro_theme';
 const SCALE_KEY = 'gpapro_scale';
 const DRAFT_KEY = 'gpapro_draft';
+
+/* Course status (#8). A course is 'graded' unless it has one of these; they never enter GPA.
+   In the UI they are choices in the Grade dropdown, stored as course.status (grade stays empty). */
+const STATUSES = {
+  pass:       { label: 'Pass (P/F)',        short: 'P',  aliases: ['p', 'pass', 'p/f', 'pf', 'passed', 's', 'satisfactory'] },
+  audit:      { label: 'Audit / non-credit', short: 'AU', aliases: ['au', 'aud', 'audit', 'nc', 'non-credit', 'noncredit'] },
+  withdrawn:  { label: 'Withdrawn',         short: 'W',  aliases: ['w', 'wd', 'withdrawn', 'withdraw'] },
+  inprogress: { label: 'In progress',       short: 'IP', aliases: ['ip', 'in progress', 'in-progress', 'inprogress', 'ongoing', 'current'] },
+};
+/** The status key of a course, or '' for an ordinary graded course. */
+const statusOf = c => (c && Object.hasOwn(STATUSES, c.status) ? c.status : '');
+/** Map free text ('P', 'in progress', ...) to a status key, or ''. */
+const parseStatus = raw => {
+  const t = String(raw ?? '').trim().toLowerCase();
+  return Object.keys(STATUSES).find(k => k === t || STATUSES[k].aliases.includes(t)) || '';
+};
 const RING_CIRCUMFERENCE = 2 * Math.PI * 52;
 
 
@@ -126,7 +142,7 @@ const Calculator = {
 
   _isValid(c, scale) {
     const u = parseFloat(c.unit);
-    return !!c.grade && !isNaN(u) && u > 0 && this.gradePoint(c.grade, scale) !== null;
+    return !statusOf(c) && !!c.grade && !isNaN(u) && u > 0 && this.gradePoint(c.grade, scale) !== null;
   },
 
   /** rule: 'all' (default) | 'latest' | 'best'. Retakes are matched by course code, case-insensitively. */
@@ -164,9 +180,12 @@ const Calculator = {
     let totalPoints = 0;
     let totalUnits = 0;
     let validCount = 0;
+    const otherUnits = { pass: 0, audit: 0, withdrawn: 0, inprogress: 0 };   // units kept out of GPA, by status (#8)
 
     for (const course of courses) {
       const unit = parseFloat(course.unit);
+      const st = statusOf(course);
+      if (st) { if (unit > 0) otherUnits[st] += unit; continue; }
       const gp = this.gradePoint(course.grade, scale);
       if (!course.grade || isNaN(unit) || unit <= 0 || gp === null) continue;
       totalPoints += unit * gp;
@@ -180,6 +199,7 @@ const Calculator = {
       totalUnits,
       totalPoints: Math.round(totalPoints * 100) / 100,
       validCount,
+      otherUnits,
     };
   },
 
@@ -268,7 +288,8 @@ const Storage = {
           title: String(c?.title ?? '').slice(0, 100),
           code: String(c?.code ?? '').slice(0, 20),
           unit: (isFinite(n) && n > 0 && n <= 50) ? String(n) : '',
-          grade: Object.hasOwn(table.grades, g) ? g : '',
+          grade: (!statusOf(c) && Object.hasOwn(table.grades, g)) ? g : '',
+          ...(statusOf(c) ? { status: c.status } : {}),
         };
       });
 
@@ -409,13 +430,13 @@ const Export = {
       const classInfo = Calculator.classify(result.gpa, scale);
       const scaleLabel = GRADE_SCALES[scale].label;
 
-      const header = ['Course Title', 'Course Code', 'Units', 'Grade', 'Grade Points'];
+      const header = ['Course Title', 'Course Code', 'Units', 'Grade', 'Grade Points', 'Status'];
 
       const rows = courses.map(c => {
         const unit = parseFloat(c.unit);
         const gp = Calculator.gradePoint(c.grade, scale);
         const pts = (unit > 0 && gp !== null) ? (unit * gp).toFixed(2) : '';
-        return [c.title || '', c.code || '', c.unit || '', c.grade || '', pts];
+        return [c.title || '', c.code || '', c.unit || '', c.grade || '', pts, statusOf(c) ? STATUSES[c.status].label : 'Graded'];
       });
 
       const summary = [
@@ -502,7 +523,7 @@ const Export = {
 
       /* Course Table */
       const tableBody = courses
-        .filter(c => c.title || c.unit || c.grade)
+        .filter(c => c.title || c.unit || c.grade || statusOf(c))
         .map(c => {
           const unit = parseFloat(c.unit);
           const gp = Calculator.gradePoint(c.grade, scale);
@@ -514,12 +535,13 @@ const Export = {
             c.grade || '—',
             gp !== null ? String(gp) : '—',
             pts,
+            statusOf(c) ? STATUSES[c.status].label : 'Graded',
           ];
         });
 
       doc.autoTable({
         startY: 82,
-        head: [['Course Title', 'Code', 'Units', 'Grade', 'GP/Unit', 'Total GP']],
+        head: [['Course Title', 'Code', 'Units', 'Grade', 'GP/Unit', 'Total GP', 'Status']],
         body: tableBody,
         theme: 'grid',
         headStyles: {
@@ -617,8 +639,12 @@ const Import = {
     const title = String(raw.title ?? '').trim();
     const code = String(raw.code ?? '').trim();
     const unit = String(raw.unit ?? '').trim();
-    const grade = String(raw.grade ?? '').trim().toUpperCase();
+    let grade = String(raw.grade ?? '').trim().toUpperCase();
     const scale = GRADE_SCALES[State.scale];
+    // Status: an explicit status column, or a non-letter "grade" such as P, W, IP, AU (#8)
+    let status = parseStatus(raw.status);
+    if (!status && grade && !(grade in scale.grades)) status = parseStatus(grade);
+    if (status) grade = '';
 
     if (!title) return { error: `${label}: missing course title` };
     const n = parseFloat(unit);
@@ -627,7 +653,7 @@ const Import = {
       const valid = Object.keys(scale.grades).join(', ');
       return { error: `${label}: grade "${raw.grade}" is not valid on the ${State.scale} scale (use ${valid})` };
     }
-    return { course: { id: State.nextId(), title, code, unit: String(n), grade } };
+    return { course: { id: State.nextId(), title, code, unit: String(n), grade, ...(status ? { status } : {}) } };
   },
 
   parseCSV(text) {
@@ -640,6 +666,7 @@ const Import = {
       code: col(['code', 'course code']),
       unit: col(['unit', 'units', 'credit', 'credits']),
       grade: col(['grade']),
+      status: col(['status']),
     };
     if (idx.title < 0 || idx.unit < 0) throw new Error('CSV needs "Course Title" and "Units" columns');
 
@@ -648,6 +675,7 @@ const Import = {
       const res = this._validate({
         title: r[idx.title], code: idx.code >= 0 ? r[idx.code] : '',
         unit: r[idx.unit], grade: idx.grade >= 0 ? r[idx.grade] : '',
+        status: idx.status >= 0 ? r[idx.status] : '',
       }, `Row ${i + 2}`);
       res.error ? errors.push(res.error) : courses.push(res.course);
     });
@@ -661,7 +689,7 @@ const Import = {
     const courses = [], errors = [];
     list.forEach((c, i) => {
       const res = this._validate({
-        title: c.title ?? c.name, code: c.code, unit: c.unit ?? c.units, grade: c.grade,
+        title: c.title ?? c.name, code: c.code, unit: c.unit ?? c.units, grade: c.grade, status: c.status,
       }, `Item ${i + 1}`);
       res.error ? errors.push(res.error) : courses.push(res.course);
     });
@@ -687,7 +715,7 @@ const Import = {
 
       UndoManager.saveState();
       // Drop the untouched blank starter row if present
-      State.courses = State.courses.filter(c => c.title || c.unit || c.grade);
+      State.courses = State.courses.filter(c => c.title || c.unit || c.grade || statusOf(c));
       State.courses.push(...courses);
       UI.renderCourseList();
       UI.updateDashboard();                       // was Calculator.updateDashboard (didn't exist)
@@ -785,7 +813,7 @@ const Draft = {
   _armed: false,
 
   _isBlank(courses) {
-    return !courses.some(c => c.title || c.code || c.unit || c.grade);
+    return !courses.some(c => c.title || c.code || c.unit || c.grade || statusOf(c));
   },
 
   /** Write the draft now. Returns true if a draft was stored. Fails silently: autosave must never nag. */
@@ -799,7 +827,7 @@ const Draft = {
         v: 1,
         scale,
         savedAt: new Date().toISOString(),
-        courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade })),
+        courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade, status: statusOf(c) })),
       }));
       return true;
     } catch (err) {
@@ -818,7 +846,7 @@ const Draft = {
       const str = v => (v === undefined || v === null) ? '' : String(v);
       const courses = d.courses
         .filter(c => c && typeof c === 'object')
-        .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade) }));
+        .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade), status: statusOf(c) }));
       if (this._isBlank(courses)) return null;
       return { scale: str(d.scale), courses };
     } catch (err) {
@@ -1405,9 +1433,7 @@ const UI = {
     row.setAttribute('role', 'listitem');
     row.setAttribute('tabindex', '-1');
 
-    const gradeOptions = GRADE_SCALES[scale].options
-      .map(o => `<option value="${o.value}" ${course.grade === o.value ? 'selected' : ''}>${o.label}</option>`)
-      .join('');
+    const gradeOptions = this._gradeOptions(scale, statusOf(course) ? `~${course.status}` : course.grade);
 
     row.innerHTML = `
       <div class="field-group">
@@ -1474,6 +1500,15 @@ const UI = {
     return row;
   },
 
+  /** <option>s for the Grade dropdown: letter grades, then the statuses that stay out of GPA (value "~key"). */
+  _gradeOptions(scale, selected) {
+    const letters = GRADE_SCALES[scale].options
+      .map(o => `<option value="${o.value}" ${selected === o.value ? 'selected' : ''}>${o.label}</option>`).join('');
+    const statuses = Object.entries(STATUSES)
+      .map(([k, v]) => `<option value="~${k}" ${selected === `~${k}` ? 'selected' : ''}>${v.label}</option>`).join('');
+    return `${letters}<optgroup label="Not counted in GPA">${statuses}</optgroup>`;
+  },
+
   _updateRowGP(row, course, scale) {
     try {
       const unit = parseFloat(course.unit);
@@ -1481,7 +1516,7 @@ const UI = {
       const total = (unit > 0 && gp !== null) ? (unit * gp).toFixed(2) : null;
       const gpCell = row.querySelector('.gp-value');
       if (gpCell) {
-        gpCell.textContent = total !== null ? total : '—';
+        gpCell.textContent = statusOf(course) ? STATUSES[course.status].short : (total !== null ? total : '—');
         gpCell.style.color = total !== null ? 'var(--accent)' : 'var(--text-faint)';
       }
     } catch (err) {
@@ -1527,6 +1562,10 @@ const UI = {
       this.els.ringFill.style.strokeDashoffset = offset;
 
       this.els.totalUnits.textContent = result.totalUnits;
+      const extra = Object.entries(result.otherUnits || {}).filter(([, n]) => n > 0)
+        .map(([k, n]) => `${n} ${{ pass: 'P/F', audit: 'audit', withdrawn: 'withdrawn', inprogress: 'in progress' }[k]}`);
+      const extraEl = document.getElementById('other-units');
+      if (extraEl) { extraEl.textContent = extra.length ? `+ ${extra.join(' · ')} (not in GPA)` : ''; extraEl.classList.toggle('hidden', !extra.length); }
       this.els.totalPoints.textContent = result.totalPoints.toFixed(2);
       this.els.scaleLabel.textContent = `/ ${scaleMax}`;
 
@@ -1558,12 +1597,9 @@ const UI = {
   refreshGradeSelects() {
     try {
       const selects = this.els.courseList.querySelectorAll('.course-grade');
-      const options = GRADE_SCALES[State.scale].options;
-
       selects.forEach(select => {
         const current = select.value;
-        select.innerHTML = `<option value="">Grade</option>` +
-          options.map(o => `<option value="${o.value}" ${current === o.value ? 'selected' : ''}>${o.label}</option>`).join('');
+        select.innerHTML = `<option value="">Grade</option>` + this._gradeOptions(State.scale, current);
       });
     } catch (err) {
       console.error('Refresh grade selects error:', err);
@@ -1664,6 +1700,9 @@ const UI = {
         </div>`).join('');
     }
 
+    if (standing && standing.fromInProgress) {
+      html += `<p class="planner-note">Planning with your ${standing.fromInProgress} in-progress course${standing.fromInProgress !== 1 ? 's' : ''}.</p>`;
+    }
     if (standing) {
       html += `<p class="planner-note">Based on ${standing.used} saved semester${standing.used !== 1 ? 's' : ''}
       (${standing.units} units${standing.cgpa !== null ? `, CGPA ${standing.cgpa.toFixed(2)}` : ''}).
@@ -1681,6 +1720,7 @@ const UI = {
 
       const classInfo = Calculator.classify(sem.gpa, sem.scale);
       if (!GRADE_SCALES[sem.scale]) { this.toast('This semester uses a scale that is not installed', 'error'); return; }
+      const scaleLabel = GRADE_SCALES[sem.scale].label;
 
       this.els.viewModalTitle.textContent = sem.name;
 
@@ -1693,7 +1733,7 @@ const UI = {
             <td>${this._escape(c.title || '—')}</td>
             <td>${this._escape(c.code || '—')}</td>
             <td>${this._escape(c.unit || '—')}</td>
-            <td>${this._escape(c.grade || '—')}</td>
+            <td>${this._escape(statusOf(c) ? STATUSES[c.status].label : (c.grade || '—'))}</td>
             <td>${gp !== null ? gp : '—'}</td>
             <td><strong>${pts}</strong></td>
           </tr>
@@ -1908,12 +1948,15 @@ function syncStateFromDOM() {
   const rows = document.querySelectorAll('.course-row');
 
   rows.forEach(row => {
+    const g = row.querySelector('.course-grade')?.value ?? '';
+    const status = g.startsWith('~') && Object.hasOwn(STATUSES, g.slice(1)) ? g.slice(1) : '';
     State.courses.push({
       id: row.dataset.id,
       title: row.querySelector('.course-title')?.value ?? '',
       code: row.querySelector('.course-code')?.value ?? '',
       unit: row.querySelector('.course-unit')?.value ?? '',
-      grade: row.querySelector('.course-grade')?.value ?? '',
+      grade: status ? '' : g,
+      ...(status ? { status } : {}),
     });
   });
 }
@@ -1926,7 +1969,8 @@ function updateRowGP(row) {
     const total = (unit > 0 && gp !== null) ? (unit * gp).toFixed(2) : null;
     const cell = row.querySelector('.gp-value');
     if (cell) {
-      cell.textContent = total !== null ? total : '—';
+      const st = (grade || '').startsWith('~') ? grade.slice(1) : '';
+      cell.textContent = STATUSES[st] ? STATUSES[st].short : (total !== null ? total : '—');
       cell.style.color = total !== null ? 'var(--accent)' : 'var(--text-faint)';
     }
   } catch (err) {
@@ -2279,7 +2323,7 @@ function editSemester(id) {
       return;
     }
     syncStateFromDOM();
-    const hasWork = State.courses.some(c => c.title || c.code || c.unit || c.grade);
+    const hasWork = State.courses.some(c => c.title || c.code || c.unit || c.grade || statusOf(c));
     if (hasWork && !confirm(`Replace the courses in the calculator with "${sem.name}"?`)) return;
 
     UndoManager.saveState();
@@ -2403,11 +2447,14 @@ function wireEvents() {
     document.getElementById('planner-run').addEventListener('click', () => {
       syncStateFromDOM();
       const standing = Planner.standing(Storage.loadSemesters(), State.scale);
-      const courses = State.courses
-        .filter(c => parseFloat(c.unit) > 0)
-        .map(c => ({ title: (c.title || '').trim() || 'Untitled course', unit: parseFloat(c.unit) }));
+      // In-progress courses are the plan when there are any (#8); otherwise every course with units
+      // except those the status keeps out of GPA, as before.
+      const withUnits = State.courses.filter(c => parseFloat(c.unit) > 0);
+      const inProgress = withUnits.filter(c => statusOf(c) === 'inprogress');
+      const planned = inProgress.length ? inProgress : withUnits.filter(c => !statusOf(c));
+      const courses = planned.map(c => ({ title: (c.title || '').trim() || 'Untitled course', unit: parseFloat(c.unit) }));
       const target = plannerClass.value ? parseFloat(plannerClass.value) : parseFloat(plannerTarget.value);
-      UI.renderPlanner(Planner.plan({ units: standing.units, points: standing.points, courses, target, scale: State.scale }), standing);
+      UI.renderPlanner(Planner.plan({ units: standing.units, points: standing.points, courses, target, scale: State.scale }), { ...standing, fromInProgress: inProgress.length });
     });
 
     /* ── Backup / Restore (#15) ── */

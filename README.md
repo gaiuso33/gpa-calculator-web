@@ -13,6 +13,7 @@ Calculate your GPA, track it across semesters, and plan the grades you need to r
 - **Retake rules:** count every attempt, the latest only, or the best only (courses are matched by course code)
 
 **Track**
+- **Course status:** besides a letter grade, a course can be marked **Pass (P/F)**, **Audit / non-credit**, **Withdrawn** or **In progress** from the Grade dropdown. These never affect GPA; their units are shown separately under Total Units. If any course is *In progress*, the target planner uses those as the planned courses. Imports accept a `Status` column, or `P`, `W`, `IP`, `AU` in the grade column. Exports and saved-semester views show each course's status
 - Save semesters, then view, **edit**, rename or delete them. Editing loads a semester into the calculator; Save updates that entry in place, or you can save it as a new one
 - Cumulative GPA (CGPA) with an improving / stable / declining trend
 - Undo and redo for course edits
