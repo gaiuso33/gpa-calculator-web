@@ -752,6 +752,32 @@ const CGPA = {
   },
 
   /**
+   * One row per grading scale that has saved semesters, the active scale first.
+   * Scales are never mixed, so each gets its own CGPA (#13).
+   * `known` is false when the scale was deleted: its grades can't be evaluated any more.
+   */
+  breakdown(active = State.scale, rule = State.repeatRule) {
+    const sems = Storage.loadSemesters();
+    const ids = [...new Set(sems.map(s => s.scale))];
+    const rows = ids.map(id => {
+      const known = Object.hasOwn(GRADE_SCALES, id);
+      const saved = sems.filter(s => s.scale === id).length;
+      const r = known ? this.calculate(id, rule) : { cgpa: 0, count: 0, trend: null };
+      return {
+        scale: id,
+        label: known ? GRADE_SCALES[id].label : id,
+        known,
+        saved,                       // saved semesters on this scale
+        count: r.count,              // those with at least one gradable course
+        cgpa: r.cgpa,
+        trend: r.trend,
+        active: id === active,
+      };
+    });
+    return rows.sort((a, b) => (b.active - a.active) || (b.saved - a.saved));
+  },
+
+  /**
    * Update CGPA display in UI
    */
   updateDisplay() {
@@ -775,10 +801,35 @@ const CGPA = {
         }
         cgpaCount.textContent = countText;
       }
+      this.renderBreakdown();
     } catch (err) {
       console.error('CGPA update failed:', err);
     }
-  }
+  },
+
+  /** List every scale's CGPA so it is clear which semesters the headline figure counts (#13). */
+  renderBreakdown() {
+    const box = document.getElementById('cgpa-breakdown');
+    const summary = document.getElementById('cgpa-breakdown-summary');
+    const list = document.getElementById('cgpa-breakdown-list');
+    if (!box || !summary || !list) return;
+
+    const rows = this.breakdown();
+    const other = rows.filter(r => !r.active).reduce((n, r) => n + r.saved, 0);
+    box.classList.toggle('hidden', other === 0);        // nothing to explain when only one scale is in use
+    if (other === 0) return;
+
+    summary.textContent = `${other} saved semester${other !== 1 ? 's' : ''} on other scales not counted above`;
+    list.replaceChildren(...rows.map(r => {
+      const li = document.createElement('li');
+      const n = `${r.saved} semester${r.saved !== 1 ? 's' : ''}`;
+      if (!r.known) li.textContent = `${r.label} — ${n}, scale no longer exists`;
+      else if (r.count === 0) li.textContent = `${r.label} — ${n}, no graded courses`;
+      else li.textContent = `${r.label} — CGPA ${r.cgpa.toFixed(2)} over ${n}`;
+      if (r.active) li.textContent += ' (shown above)';
+      return li;
+    }));
+  },
 };
 
 /* ============================================================

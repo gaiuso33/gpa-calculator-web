@@ -12,7 +12,7 @@ Calculate your GPA, track it across semesters, and plan the grades you need to r
 
 **Track**
 - Save semesters, then view, rename or delete them
-- Cumulative GPA (CGPA) with an improving / stable / declining trend
+- Cumulative GPA (CGPA) with an improving / stable / declining trend. Scales are never mixed, so semesters saved on another scale are listed separately, each with its own CGPA
 - Undo for course edits
 
 **Plan**

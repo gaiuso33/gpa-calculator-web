@@ -1484,3 +1484,14 @@ select.field-input option {
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
   border-radius: 8px;
 }
+
+/* CGPA per-scale breakdown (#13) */
+.cgpa-breakdown {
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  text-align: left;
+}
+.cgpa-breakdown summary { cursor: pointer; }
+.cgpa-breakdown ul { margin: 6px 0 0 16px; }
+.cgpa-breakdown li { margin-bottom: 2px; }
