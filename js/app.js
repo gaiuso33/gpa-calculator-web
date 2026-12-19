@@ -3,7 +3,7 @@
  * ============================================================
  * Architecture: Module-object pattern with improvements:
  * - Global error handling with try-catch blocks
- * - Keyboard shortcuts (Ctrl+N, Ctrl+S, Ctrl+E, Ctrl+Z, Escape)
+ * - Keyboard shortcuts (Ctrl+N, Ctrl+S, Ctrl+E, Ctrl+Z, Ctrl+Shift+Z, Escape)
  * - SVG ring animations for smooth GPA updates
  * - Enhanced input validation with edge cases
  * - CSV & JSON import functionality
@@ -85,6 +85,7 @@ const CLASSIFICATIONS = {
 const STORAGE_KEY = 'gpapro_semesters';
 const THEME_KEY = 'gpapro_theme';
 const SCALE_KEY = 'gpapro_scale';
+const DRAFT_KEY = 'gpapro_draft';
 const RING_CIRCUMFERENCE = 2 * Math.PI * 52;
 
 
@@ -705,42 +706,162 @@ const Import = {
 
 const UndoManager = {
   stack: [],
+  redoStack: [],
   maxSize: 20,
 
-  /**
-   * Save current state snapshot for undo
-   */
-  saveState() {
-    const snapshot = {
+  _snapshot() {
+    return {
       courses: JSON.parse(JSON.stringify(State.courses)),
       scale: State.scale,
-      timestamp: Date.now()
+      timestamp: Date.now(),
     };
+  },
 
-    this.stack.push(snapshot);
-
-    if (this.stack.length > this.maxSize) {
-      this.stack.shift();
-    }
+  _apply(snapshot) {
+    State.courses = JSON.parse(JSON.stringify(snapshot.courses));
+    State.scale = snapshot.scale;
+    UI.renderCourseList();
+    UI.updateDashboard();
+    this.updateButtons();
   },
 
   /**
-   * Restore previous state
+   * Save the current state for undo. Call this BEFORE making an edit.
+   * A new edit invalidates anything that could have been redone.
    */
+  saveState() {
+    this.stack.push(this._snapshot());
+    if (this.stack.length > this.maxSize) this.stack.shift();
+    this.redoStack = [];
+    this.updateButtons();
+  },
+
+  /** Restore the previous state; the state being left becomes redoable. */
   undo() {
     if (this.stack.length === 0) {
       UI.toast('Nothing to undo', 'info');
-      return;
+      return false;
     }
-
-    const previousState = this.stack.pop();
-    State.courses = JSON.parse(JSON.stringify(previousState.courses));
-    State.scale = previousState.scale;
-
-    UI.renderCourseList();
-    UI.updateDashboard();
+    this.redoStack.push(this._snapshot());
+    if (this.redoStack.length > this.maxSize) this.redoStack.shift();
+    this._apply(this.stack.pop());
     UI.toast('Changes undone', 'success');
-  }
+    return true;
+  },
+
+  /** Re-apply the change that was last undone. */
+  redo() {
+    if (this.redoStack.length === 0) {
+      UI.toast('Nothing to redo', 'info');
+      return false;
+    }
+    this.stack.push(this._snapshot());
+    if (this.stack.length > this.maxSize) this.stack.shift();
+    this._apply(this.redoStack.pop());
+    UI.toast('Change redone', 'success');
+    return true;
+  },
+
+  /** Enable / disable the Undo and Redo buttons to match the stacks. */
+  updateButtons() {
+    const { undoBtn, redoBtn } = UI.els || {};
+    if (undoBtn) undoBtn.disabled = this.stack.length === 0;
+    if (redoBtn) redoBtn.disabled = this.redoStack.length === 0;
+  },
+};
+
+
+/* ============================================================
+   7b. DRAFT AUTOSAVE — keeps the in-progress semester across reloads (GitHub #5)
+   Every change to State.courses reaches UI.updateDashboard(), which calls Draft.schedule().
+   The write is debounced; pagehide / tab-hidden flush it immediately. A draft with no
+   user-entered data is removed rather than stored. Draft.arm() is called once startup
+   (including restore) has finished, so the blank starter row can't overwrite a real draft.
+   ============================================================ */
+
+const Draft = {
+  DELAY: 500,
+  _timer: null,
+  _armed: false,
+
+  _isBlank(courses) {
+    return !courses.some(c => c.title || c.code || c.unit || c.grade);
+  },
+
+  /** Write the draft now. Returns true if a draft was stored. Fails silently: autosave must never nag. */
+  save(courses = State.courses, scale = State.scale) {
+    try {
+      if (this._isBlank(courses)) {
+        localStorage.removeItem(DRAFT_KEY);
+        return false;
+      }
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        v: 1,
+        scale,
+        savedAt: new Date().toISOString(),
+        courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade })),
+      }));
+      return true;
+    } catch (err) {
+      console.warn('GPA Pro: draft autosave failed', err);
+      return false;
+    }
+  },
+
+  /** Read and sanitise the stored draft. Returns { scale, courses } or null. */
+  load() {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      if (!d || !Array.isArray(d.courses)) return null;
+      const str = v => (v === undefined || v === null) ? '' : String(v);
+      const courses = d.courses
+        .filter(c => c && typeof c === 'object')
+        .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade) }));
+      if (this._isBlank(courses)) return null;
+      return { scale: str(d.scale), courses };
+    } catch (err) {
+      console.warn('GPA Pro: ignoring unreadable draft', err);
+      return null;
+    }
+  },
+
+  /** Load the draft into State (fresh ids). Returns true if one was restored; the caller redraws. */
+  restore() {
+    const d = this.load();
+    if (!d) return false;
+    let courses = d.courses;
+    if (GRADE_SCALES[d.scale]) {
+      State.scale = d.scale;                                        // draft's own scale
+    } else {
+      courses = Scales.reconcileGrades(courses, State.scale).courses;   // scale was deleted: drop grades that no longer exist
+    }
+    State.courses = courses.map(c => ({ id: State.nextId(), ...c }));
+    return true;
+  },
+
+  clear() {
+    clearTimeout(this._timer);
+    this._timer = null;
+    try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+  },
+
+  arm() { this._armed = true; },
+
+  schedule() {
+    if (!this._armed || typeof setTimeout === 'undefined') return;
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => { this._timer = null; this.save(); }, this.DELAY);
+  },
+
+  /** Write any pending change immediately (page hide / tab switch). */
+  flush() {
+    if (!this._armed) return;
+    clearTimeout(this._timer);
+    this._timer = null;
+    this.save();
+  },
 };
 
 
@@ -770,6 +891,32 @@ const CGPA = {
   },
 
   /**
+   * One row per grading scale that has saved semesters, the active scale first.
+   * Scales are never mixed, so each gets its own CGPA (#13).
+   * `known` is false when the scale was deleted: its grades can't be evaluated any more.
+   */
+  breakdown(active = State.scale, rule = State.repeatRule) {
+    const sems = Storage.loadSemesters();
+    const ids = [...new Set(sems.map(s => s.scale))];
+    const rows = ids.map(id => {
+      const known = Object.hasOwn(GRADE_SCALES, id);
+      const saved = sems.filter(s => s.scale === id).length;
+      const r = known ? this.calculate(id, rule) : { cgpa: 0, count: 0, trend: null };
+      return {
+        scale: id,
+        label: known ? GRADE_SCALES[id].label : id,
+        known,
+        saved,                       // saved semesters on this scale
+        count: r.count,              // those with at least one gradable course
+        cgpa: r.cgpa,
+        trend: r.trend,
+        active: id === active,
+      };
+    });
+    return rows.sort((a, b) => (b.active - a.active) || (b.saved - a.saved));
+  },
+
+  /**
    * Update CGPA display in UI
    */
   updateDisplay() {
@@ -793,10 +940,35 @@ const CGPA = {
         }
         cgpaCount.textContent = countText;
       }
+      this.renderBreakdown();
     } catch (err) {
       console.error('CGPA update failed:', err);
     }
-  }
+  },
+
+  /** List every scale's CGPA so it is clear which semesters the headline figure counts (#13). */
+  renderBreakdown() {
+    const box = document.getElementById('cgpa-breakdown');
+    const summary = document.getElementById('cgpa-breakdown-summary');
+    const list = document.getElementById('cgpa-breakdown-list');
+    if (!box || !summary || !list) return;
+
+    const rows = this.breakdown();
+    const other = rows.filter(r => !r.active).reduce((n, r) => n + r.saved, 0);
+    box.classList.toggle('hidden', other === 0);        // nothing to explain when only one scale is in use
+    if (other === 0) return;
+
+    summary.textContent = `${other} saved semester${other !== 1 ? 's' : ''} on other scales not counted above`;
+    list.replaceChildren(...rows.map(r => {
+      const li = document.createElement('li');
+      const n = `${r.saved} semester${r.saved !== 1 ? 's' : ''}`;
+      if (!r.known) li.textContent = `${r.label} — ${n}, scale no longer exists`;
+      else if (r.count === 0) li.textContent = `${r.label} — ${n}, no graded courses`;
+      else li.textContent = `${r.label} — CGPA ${r.cgpa.toFixed(2)} over ${n}`;
+      if (r.active) li.textContent += ' (shown above)';
+      return li;
+    }));
+  },
 };
 
 /* ============================================================
@@ -1377,6 +1549,7 @@ const UI = {
       }
       // Update CGPA display
       CGPA.updateDisplay();
+      Draft.schedule();                           // every State.courses change ends here (#5)
     } catch (err) {
       console.error('Dashboard update error:', err);
     }
@@ -2071,6 +2244,7 @@ function resetSemester() {
       UI.els.courseCount.textContent = '0 courses';
       UI.updateDashboard();
       UI.populatePlannerTargets();
+      UI.els.draftBanner?.classList.add('hidden');
       UI.toast('Semester reset.', 'info');
     }, State.courses.length * 30 + 200);
   } catch (err) {
@@ -2127,6 +2301,20 @@ function editSemester(id) {
   } catch (err) {
     console.error('Edit semester error:', err);
     UI.toast('Could not open this semester for editing', 'error');
+/** Throw away the restored draft and start empty. Undoable (Ctrl+Z). (#5) */
+function discardDraft() {
+  try {
+    UndoManager.saveState();
+    State.courses = [];
+    UI.renderCourseList();
+    UI.updateDashboard();
+    UI.populatePlannerTargets();
+    UI.els.draftBanner?.classList.add('hidden');
+    Draft.clear();
+    UI.toast('Draft discarded. Ctrl+Z to undo.', 'info');
+  } catch (err) {
+    console.error('Discard draft error:', err);
+    UI.toast('Could not discard the draft', 'error');
   }
 }
 
@@ -2192,6 +2380,9 @@ function wireEvents() {
 
     /* ── Reset ── */
     els.resetBtn.addEventListener('click', resetSemester);
+    els.undoBtn?.addEventListener('click', () => UndoManager.undo());
+    els.redoBtn?.addEventListener('click', () => UndoManager.redo());
+    els.discardDraftBtn?.addEventListener('click', discardDraft);
 
     /* ── Save Semester ── */
     els.saveBtn.addEventListener('click', () => {
@@ -2511,10 +2702,13 @@ function wireEvents() {
           Export.toCSV(State.courses, result, State.scale);
         }
 
-        // Ctrl/Cmd + Z = Undo
-        if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+        // Ctrl/Cmd + Z = Undo; Ctrl/Cmd + Shift + Z (or Ctrl + Y) = Redo
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
           e.preventDefault();
           UndoManager.undo();
+        } else if ((e.ctrlKey || e.metaKey) && ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y')) {
+          e.preventDefault();
+          UndoManager.redo();
         }
 
         // Ctrl/Cmd + R = Reset semester
@@ -2536,6 +2730,12 @@ function wireEvents() {
 /* ============================================================
    15. GLOBAL ERROR HANDLERS
    ============================================================ */
+
+/* Flush a pending draft autosave when the page is hidden or closed (#5) */
+window.addEventListener('pagehide', () => Draft.flush());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') Draft.flush();
+});
 
 window.addEventListener('error', (event) => {
   console.error('Global error caught:', event.error);
@@ -2599,6 +2799,11 @@ const App = {
         historyCount: document.getElementById('history-count'),
         clearHistoryBtn: document.getElementById('clear-history-btn'),
 
+        undoBtn: document.getElementById('undo-btn'),
+        redoBtn: document.getElementById('redo-btn'),
+        draftBanner: document.getElementById('draft-banner'),
+        discardDraftBtn: document.getElementById('discard-draft-btn'),
+
         toast: document.getElementById('toast'),
       };
 
@@ -2623,13 +2828,26 @@ const App = {
       CardUI.init();
       UI.populatePlannerTargets();
 
-      /* ── Initialize ── */
-      addCourse();
+      /* ── Initialize: restore the unsaved draft (#5), else start with one blank row ── */
+      const restored = Draft.restore();
+      if (restored) {
+        Storage.saveScale(State.scale);
+        UI.populateScaleSelect();
+        UI.els.scaleLabel.textContent = `/ ${GRADE_SCALES[State.scale].max}`;
+        UI.renderCourseList();
+        UI.updateDashboard();
+        UI.populatePlannerTargets();
+      } else {
+        addCourse();
+      }
+      UI.els.draftBanner?.classList.toggle('hidden', !restored);
+      Draft.arm();
       UI.renderHistory();
       CGPA.updateDisplay();
+      UndoManager.updateButtons();
 
       console.log('✅ GPA Calculator Pro enhanced edition initialised.');
-      UI.toast('Ready to calculate! Use Ctrl+N to add courses.', 'info');
+      UI.toast(restored ? 'Restored your unsaved semester.' : 'Ready to calculate! Use Ctrl+N to add courses.', 'info');
     } catch (err) {
       console.error('App initialization failed:', err);
       UI.toast('Failed to initialize app', 'error');
