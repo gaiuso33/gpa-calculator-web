@@ -2,6 +2,8 @@
 
 Calculate your GPA, track it across semesters, and plan the grades you need to reach a target. Runs entirely in the browser, works offline, and can be installed like an app. No account, no server, no tracking.
 
+**[Live demo](https://gaiuso33.github.io/gpa-calculator-web/)**
+
 ## Features
 
 **Calculate**
@@ -166,6 +168,10 @@ npm test
 Tests use Node's built-in runner, with no dependencies. `tests/load-app.js` runs `js/app.js` in an isolated sandbox with a stubbed browser, so the real file is tested without changes. They cover the grade maths, classification boundaries, imports, backup and restore, the planner, custom scales, retake rules, and the offline/PWA setup (including a check that every file `index.html` loads is in the service worker's cache list). The same tests run on every push and pull request through GitHub Actions (`.github/workflows/test.yml`).
 
 ## Deploying
+
+**Live demo:** https://gaiuso33.github.io/gpa-calculator-web/
+
+Every push to `main` runs the tests, builds, and publishes `dist/` to GitHub Pages (`.github/workflows/pages.yml`). One-time setup: in the repository go to **Settings → Pages** and set **Source** to **GitHub Actions**.
 
 The app is a static site. Upload the contents of `dist/` (after `npm run build`) to any static host, such as GitHub Pages, Netlify or Cloudflare Pages. Serve it over **HTTPS** so the install prompt and offline mode work. All paths are relative, so it also works from a sub-path.
 
