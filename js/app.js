@@ -85,6 +85,7 @@ const CLASSIFICATIONS = {
 const STORAGE_KEY = 'gpapro_semesters';
 const THEME_KEY = 'gpapro_theme';
 const SCALE_KEY = 'gpapro_scale';
+const DRAFT_KEY = 'gpapro_draft';
 const RING_CIRCUMFERENCE = 2 * Math.PI * 52;
 
 
@@ -753,6 +754,100 @@ const UndoManager = {
 
 
 /* ============================================================
+   7b. DRAFT AUTOSAVE — keeps the in-progress semester across reloads (GitHub #5)
+   Every change to State.courses reaches UI.updateDashboard(), which calls Draft.schedule().
+   The write is debounced; pagehide / tab-hidden flush it immediately. A draft with no
+   user-entered data is removed rather than stored. Draft.arm() is called once startup
+   (including restore) has finished, so the blank starter row can't overwrite a real draft.
+   ============================================================ */
+
+const Draft = {
+  DELAY: 500,
+  _timer: null,
+  _armed: false,
+
+  _isBlank(courses) {
+    return !courses.some(c => c.title || c.code || c.unit || c.grade);
+  },
+
+  /** Write the draft now. Returns true if a draft was stored. Fails silently: autosave must never nag. */
+  save(courses = State.courses, scale = State.scale) {
+    try {
+      if (this._isBlank(courses)) {
+        localStorage.removeItem(DRAFT_KEY);
+        return false;
+      }
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        v: 1,
+        scale,
+        savedAt: new Date().toISOString(),
+        courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade })),
+      }));
+      return true;
+    } catch (err) {
+      console.warn('GPA Pro: draft autosave failed', err);
+      return false;
+    }
+  },
+
+  /** Read and sanitise the stored draft. Returns { scale, courses } or null. */
+  load() {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      if (!d || !Array.isArray(d.courses)) return null;
+      const str = v => (v === undefined || v === null) ? '' : String(v);
+      const courses = d.courses
+        .filter(c => c && typeof c === 'object')
+        .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade) }));
+      if (this._isBlank(courses)) return null;
+      return { scale: str(d.scale), courses };
+    } catch (err) {
+      console.warn('GPA Pro: ignoring unreadable draft', err);
+      return null;
+    }
+  },
+
+  /** Load the draft into State (fresh ids). Returns true if one was restored; the caller redraws. */
+  restore() {
+    const d = this.load();
+    if (!d) return false;
+    let courses = d.courses;
+    if (GRADE_SCALES[d.scale]) {
+      State.scale = d.scale;                                        // draft's own scale
+    } else {
+      courses = Scales.reconcileGrades(courses, State.scale).courses;   // scale was deleted: drop grades that no longer exist
+    }
+    State.courses = courses.map(c => ({ id: State.nextId(), ...c }));
+    return true;
+  },
+
+  clear() {
+    clearTimeout(this._timer);
+    this._timer = null;
+    try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+  },
+
+  arm() { this._armed = true; },
+
+  schedule() {
+    if (!this._armed || typeof setTimeout === 'undefined') return;
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => { this._timer = null; this.save(); }, this.DELAY);
+  },
+
+  /** Write any pending change immediately (page hide / tab switch). */
+  flush() {
+    if (!this._armed) return;
+    clearTimeout(this._timer);
+    this._timer = null;
+    this.save();
+  },
+};
+
+
+/* ============================================================
    8. CGPA MODULE — NEW: Cumulative GPA tracking
    ============================================================ */
 
@@ -1385,6 +1480,7 @@ const UI = {
       }
       // Update CGPA display
       CGPA.updateDisplay();
+      Draft.schedule();                           // every State.courses change ends here (#5)
     } catch (err) {
       console.error('Dashboard update error:', err);
     }
@@ -2069,11 +2165,30 @@ function resetSemester() {
       UI.els.courseCount.textContent = '0 courses';
       UI.updateDashboard();
       UI.populatePlannerTargets();
+      UI.els.draftBanner?.classList.add('hidden');
       UI.toast('Semester reset.', 'info');
     }, State.courses.length * 30 + 200);
   } catch (err) {
     console.error('Reset semester error:', err);
     UI.toast('Failed to reset semester', 'error');
+  }
+}
+
+
+/** Throw away the restored draft and start empty. Undoable (Ctrl+Z). (#5) */
+function discardDraft() {
+  try {
+    UndoManager.saveState();
+    State.courses = [];
+    UI.renderCourseList();
+    UI.updateDashboard();
+    UI.populatePlannerTargets();
+    UI.els.draftBanner?.classList.add('hidden');
+    Draft.clear();
+    UI.toast('Draft discarded. Ctrl+Z to undo.', 'info');
+  } catch (err) {
+    console.error('Discard draft error:', err);
+    UI.toast('Could not discard the draft', 'error');
   }
 }
 
@@ -2135,6 +2250,7 @@ function wireEvents() {
     els.resetBtn.addEventListener('click', resetSemester);
     els.undoBtn?.addEventListener('click', () => UndoManager.undo());
     els.redoBtn?.addEventListener('click', () => UndoManager.redo());
+    els.discardDraftBtn?.addEventListener('click', discardDraft);
 
     /* ── Save Semester ── */
     els.saveBtn.addEventListener('click', () => {
@@ -2477,6 +2593,12 @@ function wireEvents() {
    15. GLOBAL ERROR HANDLERS
    ============================================================ */
 
+/* Flush a pending draft autosave when the page is hidden or closed (#5) */
+window.addEventListener('pagehide', () => Draft.flush());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') Draft.flush();
+});
+
 window.addEventListener('error', (event) => {
   console.error('Global error caught:', event.error);
   UI.toast('An unexpected error occurred. Your data is safe.', 'error');
@@ -2541,6 +2663,8 @@ const App = {
 
         undoBtn: document.getElementById('undo-btn'),
         redoBtn: document.getElementById('redo-btn'),
+        draftBanner: document.getElementById('draft-banner'),
+        discardDraftBtn: document.getElementById('discard-draft-btn'),
 
         toast: document.getElementById('toast'),
       };
@@ -2566,14 +2690,26 @@ const App = {
       CardUI.init();
       UI.populatePlannerTargets();
 
-      /* ── Initialize ── */
-      addCourse();
+      /* ── Initialize: restore the unsaved draft (#5), else start with one blank row ── */
+      const restored = Draft.restore();
+      if (restored) {
+        Storage.saveScale(State.scale);
+        UI.populateScaleSelect();
+        UI.els.scaleLabel.textContent = `/ ${GRADE_SCALES[State.scale].max}`;
+        UI.renderCourseList();
+        UI.updateDashboard();
+        UI.populatePlannerTargets();
+      } else {
+        addCourse();
+      }
+      UI.els.draftBanner?.classList.toggle('hidden', !restored);
+      Draft.arm();
       UI.renderHistory();
       CGPA.updateDisplay();
       UndoManager.updateButtons();
 
       console.log('✅ GPA Calculator Pro enhanced edition initialised.');
-      UI.toast('Ready to calculate! Use Ctrl+N to add courses.', 'info');
+      UI.toast(restored ? 'Restored your unsaved semester.' : 'Ready to calculate! Use Ctrl+N to add courses.', 'info');
     } catch (err) {
       console.error('App initialization failed:', err);
       UI.toast('Failed to initialize app', 'error');

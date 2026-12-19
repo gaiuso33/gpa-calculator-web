@@ -12,7 +12,7 @@ function loadApp(opts = {}) {
   const store = opts.store || new Map();
   const noop = () => {};
   const sandbox = {
-    console,
+    console, setTimeout, clearTimeout,
     localStorage: {
       getItem: k => (store.has(k) ? store.get(k) : null),
       setItem: (k, v) => store.set(k, String(v)),
@@ -27,6 +27,7 @@ function loadApp(opts = {}) {
   const publish = `
 ;globalThis.__gpa = {
   GRADE_SCALES, CLASSIFICATIONS, State, Calculator, Storage, Import, CGPA, UndoManager, UI,
+  GRADE_SCALES, CLASSIFICATIONS, State, Calculator, Storage, Import, CGPA, Draft,
   Planner: typeof Planner !== 'undefined' ? Planner : undefined,
   Scales:  typeof Scales  !== 'undefined' ? Scales  : undefined,
   ShareCard: typeof ShareCard !== 'undefined' ? ShareCard : undefined
