@@ -1495,3 +1495,25 @@ select.field-input option {
 .cgpa-breakdown summary { cursor: pointer; }
 .cgpa-breakdown ul { margin: 6px 0 0 16px; }
 .cgpa-breakdown li { margin-bottom: 2px; }
+/* Undo / redo group in the action bar (#7) */
+.action-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* Restored-draft banner (#5) */
+.draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent-2);
+  border-radius: 10px;
+  background: var(--accent-2-dim);
+  font-size: 0.82rem;
+  color: var(--text);
+}

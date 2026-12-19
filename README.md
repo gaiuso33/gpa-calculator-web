@@ -2,6 +2,8 @@
 
 Calculate your GPA, track it across semesters, and plan the grades you need to reach a target. Runs entirely in the browser, works offline, and can be installed like an app. No account, no server, no tracking.
 
+**[Live demo](https://gaiuso33.github.io/gpa-calculator-web/)**
+
 ## Features
 
 **Calculate**
@@ -12,8 +14,8 @@ Calculate your GPA, track it across semesters, and plan the grades you need to r
 
 **Track**
 - Save semesters, then view, rename or delete them
-- Cumulative GPA (CGPA) with an improving / stable / declining trend. Scales are never mixed, so semesters saved on another scale are listed separately, each with its own CGPA
-- Undo for course edits
+- Cumulative GPA (CGPA) with an improving / stable / declining trend
+- Undo and redo for course edits
 
 **Plan**
 - **Target planner:** pick a class of degree or a GPA and see the average you need across your planned courses, with example grade combinations. It tells you plainly when a target cannot be reached.
@@ -56,6 +58,7 @@ You can also open the folder with any static server, for example the VS Code **L
 | `Ctrl/Cmd + S` | Save the semester |
 | `Ctrl/Cmd + E` | Export CSV |
 | `Ctrl/Cmd + Z` | Undo |
+| `Ctrl/Cmd + Shift + Z` (or `Ctrl + Y`) | Redo |
 | `Ctrl/Cmd + R` | Reset the semester |
 | `Esc` | Close any dialog |
 
@@ -150,7 +153,7 @@ gpa-calculator-web/
 | `Calculator` | GPA maths, classification, retake rules |
 | `Storage` | `localStorage` access, semesters, backup and restore |
 | `Export` / `Import` | CSV and PDF export; CSV and JSON import |
-| `UndoManager` | Undo for course edits |
+| `UndoManager` | Undo and redo for course edits |
 | `CGPA` | Cumulative GPA and trend |
 | `Planner` | Target planner |
 | `Scales` | Plus/minus and custom scale management |
@@ -165,6 +168,10 @@ npm test
 Tests use Node's built-in runner, with no dependencies. `tests/load-app.js` runs `js/app.js` in an isolated sandbox with a stubbed browser, so the real file is tested without changes. They cover the grade maths, classification boundaries, imports, backup and restore, the planner, custom scales, retake rules, and the offline/PWA setup (including a check that every file `index.html` loads is in the service worker's cache list). The same tests run on every push and pull request through GitHub Actions (`.github/workflows/test.yml`).
 
 ## Deploying
+
+**Live demo:** https://gaiuso33.github.io/gpa-calculator-web/
+
+Every push to `main` runs the tests, builds, and publishes `dist/` to GitHub Pages (`.github/workflows/pages.yml`). One-time setup: in the repository go to **Settings → Pages** and set **Source** to **GitHub Actions**.
 
 The app is a static site. Upload the contents of `dist/` (after `npm run build`) to any static host, such as GitHub Pages, Netlify or Cloudflare Pages. Serve it over **HTTPS** so the install prompt and offline mode work. All paths are relative, so it also works from a sub-path.
 
