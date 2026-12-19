@@ -11,7 +11,7 @@ Calculate your GPA, track it across semesters, and plan the grades you need to r
 - **Retake rules:** count every attempt, the latest only, or the best only (courses are matched by course code)
 
 **Track**
-- Save semesters, then view, rename or delete them
+- Save semesters, then view, **edit**, rename or delete them. Editing loads a semester into the calculator; Save updates that entry in place, or you can save it as a new one
 - Cumulative GPA (CGPA) with an improving / stable / declining trend
 - Undo for course edits
 
