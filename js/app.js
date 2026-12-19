@@ -561,6 +561,143 @@ const Export = {
     }
   },
 
+  /** One CSV with every course, a per-semester summary, and the cumulative totals (#10). */
+  transcriptCSV(t = Transcript.build(Storage.loadSemesters(), State.scale, State.repeatRule)) {
+    try {
+      if (t.semesters.length === 0) {
+        UI.toast(`No saved semesters on the ${t.scaleLabel} scale to export.`, 'error');
+        return;
+      }
+      const day = d => (isNaN(new Date(d)) ? '' : new Date(d).toISOString().slice(0, 10));
+      const courseRows = t.semesters.flatMap(s => s.courses.map(c => [
+        s.name, c.title, c.code, c.unit, c.grade,
+        c.gp !== null ? c.gp : '',
+        c.points !== null ? c.points.toFixed(2) : '',
+        !c.valid ? 'No grade' : c.counted ? 'Yes' : 'No (repeat)',
+      ]));
+      const semRows = t.semesters.map(s => [s.name, day(s.savedAt), s.units, s.points.toFixed(2), s.gpa.toFixed(2), s.cumulativeGpa.toFixed(2)]);
+      const rows = [
+        ['Semester', 'Course Title', 'Course Code', 'Units', 'Grade', 'GP/Unit', 'Grade Points', 'Counted in GPA'],
+        ...courseRows,
+        [],
+        ['Semester', 'Date Saved', 'Units', 'Grade Points', 'Semester GPA', 'Cumulative GPA'],
+        ...semRows,
+        [],
+        ['Grading Scale', `${t.scaleLabel} Scale`],
+        ['Retake Rule', t.ruleLabel],
+        ['Total Units', t.totalUnits],
+        ['Total Grade Points', t.totalPoints.toFixed(2)],
+        ['CGPA', t.cgpa.toFixed(2)],
+        ['Classification', t.classification ? t.classification.label : '—'],
+        ['Semesters Included', t.semesters.length],
+        ['Semesters On Other Scales (not included)', t.omittedOtherScale],
+        ['Repeated Attempts Not Counted', t.repeatsIgnored],
+        ['Generated', new Date().toISOString()],
+      ];
+      const csv = '\uFEFF' + rows.map(r => r.map(v => this._csvEscape(v)).join(',')).join('\r\n');
+      this._downloadFile(csv, 'gpa-transcript.csv', 'text/csv;charset=utf-8;');
+      UI.toast('Transcript CSV downloaded!', 'success');
+    } catch (err) {
+      console.error('Transcript CSV error:', err);
+      UI.toast('Failed to export the transcript. Please try again.', 'error');
+    }
+  },
+
+  /** One PDF with every semester's courses, per-semester GPA, CGPA and classification (#10). */
+  transcriptPDF(t = Transcript.build(Storage.loadSemesters(), State.scale, State.repeatRule)) {
+    try {
+      if (t.semesters.length === 0) {
+        UI.toast(`No saved semesters on the ${t.scaleLabel} scale to export.`, 'error');
+        return;
+      }
+      if (typeof window.jspdf === 'undefined' && typeof window.jsPDF === 'undefined') {
+        UI.toast('PDF library not available. Try the CSV transcript instead.', 'error');
+        return;
+      }
+      const { jsPDF } = window.jspdf || window;
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+
+      doc.setFillColor(8, 12, 24);
+      doc.rect(0, 0, pageW, 35, 'F');
+      doc.setTextColor(52, 211, 153);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(20);
+      doc.text('Academic Transcript', 14, 16);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(180, 190, 210);
+      doc.text('GPA Calculator Pro', 14, 23);
+      doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 29);
+
+      doc.setFillColor(20, 30, 53);
+      doc.roundedRect(14, 42, pageW - 28, 32, 3, 3, 'F');
+      doc.setTextColor(52, 211, 153);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(26);
+      doc.text(t.cgpa.toFixed(2), 24, 60);
+      doc.setFontSize(9);
+      doc.setTextColor(180, 190, 210);
+      doc.text(`CGPA out of ${t.scaleLabel}`, 24, 66);
+      doc.setFontSize(13);
+      doc.setTextColor(255, 255, 255);
+      doc.text(t.classification ? t.classification.label : '—', 80, 58);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(180, 190, 210);
+      doc.text(`Total Units: ${t.totalUnits}   |   Grade Points: ${t.totalPoints.toFixed(2)}   |   ${t.semesters.length} semester${t.semesters.length !== 1 ? 's' : ''}`, 80, 65);
+      doc.text(t.ruleLabel, 80, 70);
+
+      let y = 84;
+      const ensure = need => { if (y + need > pageH - 16) { doc.addPage(); y = 18; } };
+      for (const s of t.semesters) {
+        ensure(30);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(20, 30, 53);
+        doc.text(s.name, 14, y);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(110, 120, 140);
+        doc.text(`Semester GPA ${s.gpa.toFixed(2)}   |   Cumulative ${s.cumulativeGpa.toFixed(2)}   |   ${s.units} units`, pageW - 14, y, { align: 'right' });
+
+        doc.autoTable({
+          startY: y + 3,
+          head: [['Course Title', 'Code', 'Units', 'Grade', 'GP/Unit', 'Total GP', 'Counted']],
+          body: s.courses.map(c => [
+            c.title || '—', c.code || '—', c.unit || '—', c.grade || '—',
+            c.gp !== null ? String(c.gp) : '—',
+            c.points !== null ? c.points.toFixed(2) : '—',
+            !c.valid ? '—' : c.counted ? 'Yes' : 'No (repeat)',
+          ]),
+          theme: 'grid',
+          headStyles: { fillColor: [20, 30, 53], textColor: [52, 211, 153], fontStyle: 'bold', fontSize: 8 },
+          bodyStyles: { fontSize: 8, textColor: [30, 30, 30] },
+          alternateRowStyles: { fillColor: [245, 248, 255] },
+          styles: { cellPadding: 2, lineColor: [220, 225, 240], lineWidth: 0.2 },
+          margin: { left: 14, right: 14 },
+        });
+        y = doc.lastAutoTable.finalY + 10;
+      }
+
+      const notes = [];
+      if (t.omittedOtherScale) notes.push(`${t.omittedOtherScale} saved semester${t.omittedOtherScale !== 1 ? 's' : ''} on other grading scales not included.`);
+      if (t.repeatsIgnored) notes.push(`${t.repeatsIgnored} repeated attempt${t.repeatsIgnored !== 1 ? 's' : ''} listed but not counted.`);
+      ensure(8 + notes.length * 5);
+      doc.setFontSize(8);
+      doc.setTextColor(110, 120, 140);
+      notes.forEach((n, i) => doc.text(n, 14, y + i * 5));
+      doc.text('Generated by GPA Calculator Pro', 14, y + notes.length * 5 + 3);
+
+      doc.save('gpa-transcript.pdf');
+      UI.toast('Transcript PDF downloaded!', 'success');
+    } catch (err) {
+      console.error('Transcript PDF error:', err);
+      UI.toast('Transcript PDF failed. Try the CSV transcript instead.', 'error');
+    }
+  },
+
   _csvEscape(value) {
     let str = String(value ?? '');
     if (/^[=+\-@]/.test(str) && isNaN(Number(str))) str = "'" + str; // formula-injection guard
@@ -861,6 +998,78 @@ const Draft = {
     clearTimeout(this._timer);
     this._timer = null;
     this.save();
+  },
+};
+
+
+/* ============================================================
+   7c. TRANSCRIPT — whole-record export model (GitHub #10)
+   Pure: takes the saved semesters, returns everything the CSV/PDF
+   writers need. Only semesters on the ACTIVE scale are included
+   (4.0 and 5.0 points are never mixed); the repeat rule is applied
+   across semesters, so a superseded attempt is listed but not counted
+   and the semester rows add up exactly to the CGPA.
+   ============================================================ */
+
+const Transcript = {
+  RULE_LABELS: {
+    all: 'All attempts count',
+    latest: 'Retakes: latest attempt only',
+    best: 'Retakes: best attempt only',
+  },
+
+  build(semesters, scale, rule = 'all') {
+    const table = GRADE_SCALES[scale];
+    const onScale = semesters.filter(s => s.scale === scale);
+    const chrono = [...onScale].reverse();                       // storage is newest-first; same order Calculator.pool uses
+    const omitted = semesters.length - onScale.length;
+
+    const flat = chrono.flatMap(s => s.courses || []);
+    const counted = new Set(Calculator.resolveRepeats(flat, scale, rule));
+
+    let runUnits = 0, runPoints = 0;
+    const rows = chrono.map(sem => {
+      const courses = (sem.courses || []).map(c => {
+        const unit = parseFloat(c.unit);
+        const gp = Calculator.gradePoint(c.grade, scale);
+        const valid = Calculator._isValid(c, scale);
+        return {
+          title: c.title || '', code: c.code || '', unit: c.unit || '', grade: c.grade || '',
+          gp: gp !== null ? gp : null,
+          points: valid ? unit * gp : null,
+          valid,
+          counted: valid && counted.has(c),
+        };
+      });
+      const r = Calculator.calculate((sem.courses || []).filter(c => counted.has(c)), scale);
+      runUnits += r.totalUnits; runPoints += r.totalPoints;
+      return {
+        name: sem.name,
+        savedAt: sem.savedAt,
+        courses,
+        units: r.totalUnits,
+        points: r.totalPoints,
+        gpa: r.gpa,
+        cumulativeGpa: runUnits > 0 ? Math.round((runPoints / runUnits) * 100) / 100 : 0,
+      };
+    });
+
+    const cgpa = runUnits > 0 ? Math.round((runPoints / runUnits) * 100) / 100 : 0;
+    const total = rows.reduce((n, r) => n + r.courses.filter(c => c.valid).length, 0);
+    const used = rows.reduce((n, r) => n + r.courses.filter(c => c.counted).length, 0);
+    return {
+      scale,
+      scaleLabel: table ? table.label : scale,
+      rule,
+      ruleLabel: this.RULE_LABELS[rule] || this.RULE_LABELS.all,
+      semesters: rows,
+      totalUnits: runUnits,
+      totalPoints: Math.round(runPoints * 100) / 100,
+      cgpa,
+      classification: rows.length && runUnits > 0 ? Calculator.classify(cgpa, scale) : null,
+      omittedOtherScale: omitted,
+      repeatsIgnored: total - used,
+    };
   },
 };
 
@@ -2415,6 +2624,8 @@ function wireEvents() {
     const $ = id => document.getElementById(id);
     const closeRestore = () => { $('restore-modal').hidden = true; document.body.style.overflow = ''; pendingBackup = null; };
 
+    $('transcript-csv-btn')?.addEventListener('click', () => Export.transcriptCSV());
+    $('transcript-pdf-btn')?.addEventListener('click', () => Export.transcriptPDF());
     $('backup-btn').addEventListener('click', () => {
       if (Storage.loadSemesters().length === 0) return UI.toast('No saved semesters to back up.', 'info');
       const stamp = new Date().toISOString().slice(0, 10);

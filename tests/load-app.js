@@ -19,14 +19,14 @@ function loadApp(opts = {}) {
       removeItem: k => store.delete(k),
       clear: () => store.clear(),
     },
-    window:   { addEventListener: noop },
+    window:   { addEventListener: noop, ...(opts.window || {}) },   // opts.window lets a test supply e.g. jspdf
     document: { addEventListener: noop },
   };
   vm.createContext(sandbox);
 
   const publish = `
 ;globalThis.__gpa = {
-  GRADE_SCALES, CLASSIFICATIONS, State, Calculator, Storage, Import, CGPA, UndoManager, UI,
+  GRADE_SCALES, CLASSIFICATIONS, State, Calculator, Storage, Import, CGPA, Transcript, Export, UndoManager, UI,
   GRADE_SCALES, CLASSIFICATIONS, State, Calculator, Storage, Import, CGPA, Draft,
   Planner: typeof Planner !== 'undefined' ? Planner : undefined,
   Scales:  typeof Scales  !== 'undefined' ? Scales  : undefined,
