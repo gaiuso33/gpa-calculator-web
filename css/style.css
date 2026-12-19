@@ -1484,3 +1484,11 @@ select.field-input option {
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
   border-radius: 8px;
 }
+
+/* Undo / redo group in the action bar (#7) */
+.action-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
