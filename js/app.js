@@ -2301,6 +2301,9 @@ function editSemester(id) {
   } catch (err) {
     console.error('Edit semester error:', err);
     UI.toast('Could not open this semester for editing', 'error');
+  }
+}
+
 /** Throw away the restored draft and start empty. Undoable (Ctrl+Z). (#5) */
 function discardDraft() {
   try {
