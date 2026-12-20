@@ -2268,12 +2268,15 @@ function showFieldError(errorEl, message) {
   if (!errorEl) return;
   errorEl.textContent = message;
   const input = errorEl.previousElementSibling;
-  if (input) input.classList.toggle('error', !!message);
+  if (input) {
+    input.classList.toggle('error', !!message);
+    A11y.markInvalid(input, errorEl, !!message);
+  }
 }
 
 function clearRowErrors(row) {
   row.querySelectorAll('.field-error').forEach(el => el.textContent = '');
-  row.querySelectorAll('.field-input').forEach(el => el.classList.remove('error'));
+  row.querySelectorAll('.field-input').forEach(el => { el.classList.remove('error'); A11y.markInvalid(el, null, false); });
 }
 
 
@@ -3027,6 +3030,7 @@ function wireEvents() {
         if (errEl?.classList.contains('field-error')) {
           errEl.textContent = '';
           target.classList.remove('error');
+          A11y.markInvalid(target, errEl, false);
         }
 
         if (target.classList.contains('course-bonus') && target.value !== '') {
@@ -3185,9 +3189,88 @@ window.addEventListener('unhandledrejection', (event) => {
    16. APP INITIALIZATION
    ============================================================ */
 
+
+/* ============================================================
+   A11Y. Keyboard and screen-reader support (#11)
+   ============================================================ */
+const A11y = {
+  _seq: 0,
+  FOCUSABLE: 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+
+  /** Flag an input as invalid and point it at its message (or undo that). */
+  markInvalid(input, errorEl, invalid) {
+    if (!input?.setAttribute) return;
+    if (invalid) {
+      if (errorEl && !errorEl.id) errorEl.id = `err-${++this._seq}`;
+      input.setAttribute('aria-invalid', 'true');
+      if (errorEl?.id) input.setAttribute('aria-describedby', errorEl.id);
+    } else {
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    }
+  },
+
+  /** Where Tab / Shift+Tab should land inside a trapped dialog. Returns the element to focus, or null to let the browser decide. */
+  nextFocus(items, active, shift) {
+    if (!items.length) return null;
+    const first = items[0], last = items[items.length - 1];
+    const i = items.indexOf(active);
+    if (i === -1) return shift ? last : first;          // focus escaped the dialog
+    if (shift && active === first) return last;
+    if (!shift && active === last) return first;
+    return null;
+  },
+
+  _visible(el) { return !el.hidden && !(el.closest && el.closest('[hidden]')) && (el.offsetParent !== null || el === document.activeElement); },
+  _focusables(modal) { return [...modal.querySelectorAll(this.FOCUSABLE)].filter(el => this._visible(el)); },
+  _openModal() { return [...document.querySelectorAll('.modal-overlay')].filter(m => !m.hidden).pop() || null; },
+
+  _opened(modal) {
+    modal._returnFocus = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    setTimeout(() => {
+      if (modal.hidden || modal.contains(document.activeElement)) return;     // the opener already focused a field
+      const items = this._focusables(modal);
+      (items.find(el => el.matches('input, select, textarea')) || items[0] || modal).focus?.();
+    }, 150);
+  },
+  _closed(modal) {
+    const back = modal._returnFocus;
+    modal._returnFocus = null;
+    if (back && document.contains(back) && !back.disabled) back.focus();
+  },
+
+  init() {
+    document.querySelectorAll('.modal-overlay').forEach(m => {
+      if (!m.hasAttribute('tabindex')) m.setAttribute('tabindex', '-1');
+      if (typeof MutationObserver === 'undefined') return;
+      let wasOpen = !m.hidden;
+      new MutationObserver(() => {
+        const open = !m.hidden;
+        if (open === wasOpen) return;
+        wasOpen = open;
+        open ? this._opened(m) : this._closed(m);
+      }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
+    });
+
+    document.addEventListener('keydown', e => {
+      const modal = this._openModal();
+      if (!modal) return;
+      if (e.key === 'Tab') {
+        const next = this.nextFocus(this._focusables(modal), document.activeElement, e.shiftKey);
+        if (next) { e.preventDefault(); next.focus(); }
+      } else if (e.key === 'Escape') {
+        const cancel = modal.querySelector('.modal-actions .btn-ghost, [data-close], .modal-close');
+        if (cancel) cancel.click(); else { modal.hidden = true; document.body.style.overflow = ''; }
+      }
+    });
+  },
+};
+
 const App = {
   init() {
     try {
+      try { A11y.init(); } catch (err) { console.warn('GPA Pro: a11y init failed', err); }
+
       /* ── Cache DOM elements ── */
       UI.els = {
         gradingScale: document.getElementById('grading-scale'),

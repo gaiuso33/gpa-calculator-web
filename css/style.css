@@ -22,7 +22,7 @@
 
   --text: #e8edf7;
   --text-muted: #8895af;
-  --text-faint: #4f5e7a;
+  --text-faint: #8a98b3;
 
   --accent: #34d399;
   --accent-dim: rgba(52, 211, 153, 0.15);
@@ -71,17 +71,17 @@
 
   --text: #0c1225;
   --text-muted: #4e5e7a;
-  --text-faint: #9aaaba;
+  --text-faint: #5a6a84;
 
-  --accent: #059669;
+  --accent: #047857;
   --accent-dim: rgba(5, 150, 105, 0.1);
-  --accent-2: #2563eb;
+  --accent-2: #1d4ed8;
   --accent-2-dim: rgba(37, 99, 235, 0.1);
 
-  --danger: #dc2626;
+  --danger: #b91c1c;
   --danger-dim: rgba(220, 38, 38, 0.08);
-  --warning: #d97706;
-  --success: #059669;
+  --warning: #a64b07;
+  --success: #047857;
   --success-dim: rgba(5, 150, 105, 0.1);
 
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
@@ -90,14 +90,14 @@
   --shadow-glow: 0 0 20px rgba(5, 150, 105, 0.1);
 
   --ring-bg: #e2eaf6;
-  --ring-fill: #059669;
+  --ring-fill: #047857;
 
-  --badge-fc: #059669;
-  --badge-scu: #2563eb;
-  --badge-scl: #7c3aed;
-  --badge-tc: #d97706;
-  --badge-pass: #ea580c;
-  --badge-fail: #dc2626;
+  --badge-fc: #047857;
+  --badge-scu: #1d4ed8;
+  --badge-scl: #6d28d9;
+  --badge-tc: #a64b07;
+  --badge-pass: #c2410c;
+  --badge-fail: #b91c1c;
 }
 
 
@@ -796,6 +796,8 @@ select.field-input option {
   font-weight: 700;
   box-shadow: 0 2px 12px var(--accent-dim);
 }
+
+[data-theme="light"] .btn-primary { color: #fff; }
 
 .btn-primary:hover:not(:disabled) {
   filter: brightness(1.08);
@@ -1563,5 +1565,37 @@ select.field-input option {
   .course-list.weighted .course-row,
   .course-table-head.weighted {
     grid-template-columns: 2.5fr 1.2fr 80px 90px 70px 60px 36px;
+  }
+}
+
+
+/* ── Accessibility (#11) ── */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.field-input:focus-visible, .modal-input:focus-visible { outline-offset: 0; }
+
+/* Skip link: visible only while focused */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 1000;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+.skip-link:focus { top: 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
