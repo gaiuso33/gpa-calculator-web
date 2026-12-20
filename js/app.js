@@ -561,6 +561,143 @@ const Export = {
     }
   },
 
+  /** One CSV with every course, a per-semester summary, and the cumulative totals (#10). */
+  transcriptCSV(t = Transcript.build(Storage.loadSemesters(), State.scale, State.repeatRule)) {
+    try {
+      if (t.semesters.length === 0) {
+        UI.toast(`No saved semesters on the ${t.scaleLabel} scale to export.`, 'error');
+        return;
+      }
+      const day = d => (isNaN(new Date(d)) ? '' : new Date(d).toISOString().slice(0, 10));
+      const courseRows = t.semesters.flatMap(s => s.courses.map(c => [
+        s.name, c.title, c.code, c.unit, c.grade,
+        c.gp !== null ? c.gp : '',
+        c.points !== null ? c.points.toFixed(2) : '',
+        !c.valid ? 'No grade' : c.counted ? 'Yes' : 'No (repeat)',
+      ]));
+      const semRows = t.semesters.map(s => [s.name, day(s.savedAt), s.units, s.points.toFixed(2), s.gpa.toFixed(2), s.cumulativeGpa.toFixed(2)]);
+      const rows = [
+        ['Semester', 'Course Title', 'Course Code', 'Units', 'Grade', 'GP/Unit', 'Grade Points', 'Counted in GPA'],
+        ...courseRows,
+        [],
+        ['Semester', 'Date Saved', 'Units', 'Grade Points', 'Semester GPA', 'Cumulative GPA'],
+        ...semRows,
+        [],
+        ['Grading Scale', `${t.scaleLabel} Scale`],
+        ['Retake Rule', t.ruleLabel],
+        ['Total Units', t.totalUnits],
+        ['Total Grade Points', t.totalPoints.toFixed(2)],
+        ['CGPA', t.cgpa.toFixed(2)],
+        ['Classification', t.classification ? t.classification.label : '—'],
+        ['Semesters Included', t.semesters.length],
+        ['Semesters On Other Scales (not included)', t.omittedOtherScale],
+        ['Repeated Attempts Not Counted', t.repeatsIgnored],
+        ['Generated', new Date().toISOString()],
+      ];
+      const csv = '\uFEFF' + rows.map(r => r.map(v => this._csvEscape(v)).join(',')).join('\r\n');
+      this._downloadFile(csv, 'gpa-transcript.csv', 'text/csv;charset=utf-8;');
+      UI.toast('Transcript CSV downloaded!', 'success');
+    } catch (err) {
+      console.error('Transcript CSV error:', err);
+      UI.toast('Failed to export the transcript. Please try again.', 'error');
+    }
+  },
+
+  /** One PDF with every semester's courses, per-semester GPA, CGPA and classification (#10). */
+  transcriptPDF(t = Transcript.build(Storage.loadSemesters(), State.scale, State.repeatRule)) {
+    try {
+      if (t.semesters.length === 0) {
+        UI.toast(`No saved semesters on the ${t.scaleLabel} scale to export.`, 'error');
+        return;
+      }
+      if (typeof window.jspdf === 'undefined' && typeof window.jsPDF === 'undefined') {
+        UI.toast('PDF library not available. Try the CSV transcript instead.', 'error');
+        return;
+      }
+      const { jsPDF } = window.jspdf || window;
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+
+      doc.setFillColor(8, 12, 24);
+      doc.rect(0, 0, pageW, 35, 'F');
+      doc.setTextColor(52, 211, 153);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(20);
+      doc.text('Academic Transcript', 14, 16);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(180, 190, 210);
+      doc.text('GPA Calculator Pro', 14, 23);
+      doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 29);
+
+      doc.setFillColor(20, 30, 53);
+      doc.roundedRect(14, 42, pageW - 28, 32, 3, 3, 'F');
+      doc.setTextColor(52, 211, 153);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(26);
+      doc.text(t.cgpa.toFixed(2), 24, 60);
+      doc.setFontSize(9);
+      doc.setTextColor(180, 190, 210);
+      doc.text(`CGPA out of ${t.scaleLabel}`, 24, 66);
+      doc.setFontSize(13);
+      doc.setTextColor(255, 255, 255);
+      doc.text(t.classification ? t.classification.label : '—', 80, 58);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(180, 190, 210);
+      doc.text(`Total Units: ${t.totalUnits}   |   Grade Points: ${t.totalPoints.toFixed(2)}   |   ${t.semesters.length} semester${t.semesters.length !== 1 ? 's' : ''}`, 80, 65);
+      doc.text(t.ruleLabel, 80, 70);
+
+      let y = 84;
+      const ensure = need => { if (y + need > pageH - 16) { doc.addPage(); y = 18; } };
+      for (const s of t.semesters) {
+        ensure(30);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(20, 30, 53);
+        doc.text(s.name, 14, y);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(110, 120, 140);
+        doc.text(`Semester GPA ${s.gpa.toFixed(2)}   |   Cumulative ${s.cumulativeGpa.toFixed(2)}   |   ${s.units} units`, pageW - 14, y, { align: 'right' });
+
+        doc.autoTable({
+          startY: y + 3,
+          head: [['Course Title', 'Code', 'Units', 'Grade', 'GP/Unit', 'Total GP', 'Counted']],
+          body: s.courses.map(c => [
+            c.title || '—', c.code || '—', c.unit || '—', c.grade || '—',
+            c.gp !== null ? String(c.gp) : '—',
+            c.points !== null ? c.points.toFixed(2) : '—',
+            !c.valid ? '—' : c.counted ? 'Yes' : 'No (repeat)',
+          ]),
+          theme: 'grid',
+          headStyles: { fillColor: [20, 30, 53], textColor: [52, 211, 153], fontStyle: 'bold', fontSize: 8 },
+          bodyStyles: { fontSize: 8, textColor: [30, 30, 30] },
+          alternateRowStyles: { fillColor: [245, 248, 255] },
+          styles: { cellPadding: 2, lineColor: [220, 225, 240], lineWidth: 0.2 },
+          margin: { left: 14, right: 14 },
+        });
+        y = doc.lastAutoTable.finalY + 10;
+      }
+
+      const notes = [];
+      if (t.omittedOtherScale) notes.push(`${t.omittedOtherScale} saved semester${t.omittedOtherScale !== 1 ? 's' : ''} on other grading scales not included.`);
+      if (t.repeatsIgnored) notes.push(`${t.repeatsIgnored} repeated attempt${t.repeatsIgnored !== 1 ? 's' : ''} listed but not counted.`);
+      ensure(8 + notes.length * 5);
+      doc.setFontSize(8);
+      doc.setTextColor(110, 120, 140);
+      notes.forEach((n, i) => doc.text(n, 14, y + i * 5));
+      doc.text('Generated by GPA Calculator Pro', 14, y + notes.length * 5 + 3);
+
+      doc.save('gpa-transcript.pdf');
+      UI.toast('Transcript PDF downloaded!', 'success');
+    } catch (err) {
+      console.error('Transcript PDF error:', err);
+      UI.toast('Transcript PDF failed. Try the CSV transcript instead.', 'error');
+    }
+  },
+
   _csvEscape(value) {
     let str = String(value ?? '');
     if (/^[=+\-@]/.test(str) && isNaN(Number(str))) str = "'" + str; // formula-injection guard
@@ -789,7 +926,7 @@ const Draft = {
   },
 
   /** Write the draft now. Returns true if a draft was stored. Fails silently: autosave must never nag. */
-  save(courses = State.courses, scale = State.scale) {
+  save(courses = State.courses, scale = State.scale, editingId = State.editingId) {
     try {
       if (this._isBlank(courses)) {
         localStorage.removeItem(DRAFT_KEY);
@@ -798,6 +935,7 @@ const Draft = {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({
         v: 1,
         scale,
+        editingId: editingId || null,          // which saved semester these rows came from, if any (#6)
         savedAt: new Date().toISOString(),
         courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade })),
       }));
@@ -820,7 +958,7 @@ const Draft = {
         .filter(c => c && typeof c === 'object')
         .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade) }));
       if (this._isBlank(courses)) return null;
-      return { scale: str(d.scale), courses };
+      return { scale: str(d.scale), editingId: str(d.editingId), courses };
     } catch (err) {
       console.warn('GPA Pro: ignoring unreadable draft', err);
       return null;
@@ -838,6 +976,9 @@ const Draft = {
       courses = Scales.reconcileGrades(courses, State.scale).courses;   // scale was deleted: drop grades that no longer exist
     }
     State.courses = courses.map(c => ({ id: State.nextId(), ...c }));
+    // Keep "editing a saved semester" only if that semester still exists (Update may also change its scale)
+    const target = d.editingId && Storage.loadSemesters().find(x => x.id === d.editingId);
+    State.editingId = target ? target.id : null;
     return true;
   },
 
@@ -861,6 +1002,78 @@ const Draft = {
     clearTimeout(this._timer);
     this._timer = null;
     this.save();
+  },
+};
+
+
+/* ============================================================
+   7c. TRANSCRIPT — whole-record export model (GitHub #10)
+   Pure: takes the saved semesters, returns everything the CSV/PDF
+   writers need. Only semesters on the ACTIVE scale are included
+   (4.0 and 5.0 points are never mixed); the repeat rule is applied
+   across semesters, so a superseded attempt is listed but not counted
+   and the semester rows add up exactly to the CGPA.
+   ============================================================ */
+
+const Transcript = {
+  RULE_LABELS: {
+    all: 'All attempts count',
+    latest: 'Retakes: latest attempt only',
+    best: 'Retakes: best attempt only',
+  },
+
+  build(semesters, scale, rule = 'all') {
+    const table = GRADE_SCALES[scale];
+    const onScale = semesters.filter(s => s.scale === scale);
+    const chrono = [...onScale].reverse();                       // storage is newest-first; same order Calculator.pool uses
+    const omitted = semesters.length - onScale.length;
+
+    const flat = chrono.flatMap(s => s.courses || []);
+    const counted = new Set(Calculator.resolveRepeats(flat, scale, rule));
+
+    let runUnits = 0, runPoints = 0;
+    const rows = chrono.map(sem => {
+      const courses = (sem.courses || []).map(c => {
+        const unit = parseFloat(c.unit);
+        const gp = Calculator.gradePoint(c.grade, scale);
+        const valid = Calculator._isValid(c, scale);
+        return {
+          title: c.title || '', code: c.code || '', unit: c.unit || '', grade: c.grade || '',
+          gp: gp !== null ? gp : null,
+          points: valid ? unit * gp : null,
+          valid,
+          counted: valid && counted.has(c),
+        };
+      });
+      const r = Calculator.calculate((sem.courses || []).filter(c => counted.has(c)), scale);
+      runUnits += r.totalUnits; runPoints += r.totalPoints;
+      return {
+        name: sem.name,
+        savedAt: sem.savedAt,
+        courses,
+        units: r.totalUnits,
+        points: r.totalPoints,
+        gpa: r.gpa,
+        cumulativeGpa: runUnits > 0 ? Math.round((runPoints / runUnits) * 100) / 100 : 0,
+      };
+    });
+
+    const cgpa = runUnits > 0 ? Math.round((runPoints / runUnits) * 100) / 100 : 0;
+    const total = rows.reduce((n, r) => n + r.courses.filter(c => c.valid).length, 0);
+    const used = rows.reduce((n, r) => n + r.courses.filter(c => c.counted).length, 0);
+    return {
+      scale,
+      scaleLabel: table ? table.label : scale,
+      rule,
+      ruleLabel: this.RULE_LABELS[rule] || this.RULE_LABELS.all,
+      semesters: rows,
+      totalUnits: runUnits,
+      totalPoints: Math.round(runPoints * 100) / 100,
+      cgpa,
+      classification: rows.length && runUnits > 0 ? Calculator.classify(cgpa, scale) : null,
+      omittedOtherScale: omitted,
+      repeatsIgnored: total - used,
+    };
   },
 };
 
@@ -970,6 +1183,62 @@ const CGPA = {
     }));
   },
 };
+
+/* ============================================================
+   HISTORY VIEW — search / sort / filter the saved semesters (#14)
+   A view only: Storage order is never changed, so backup, restore,
+   CGPA and the edit/rename/delete actions are unaffected.
+   ============================================================ */
+
+const HistoryView = {
+  query: '',
+  sort: 'newest',
+  scale: 'all',
+
+  SORTS: {
+    newest:   'Newest first',
+    oldest:   'Oldest first',
+    'gpa-high': 'GPA: high to low',
+    'gpa-low':  'GPA: low to high',
+    'name-az':  'Name: A to Z',
+    'name-za':  'Name: Z to A',
+  },
+
+  /** GPA as a share of its scale's maximum, so 4.0 and 5.0 semesters sort fairly together. */
+  _share(sem) {
+    const max = GRADE_SCALES[sem.scale]?.max;
+    return max ? sem.gpa / max : sem.gpa;
+  },
+
+  isDefault() {
+    return !this.query.trim() && this.scale === 'all' && this.sort === 'newest';
+  },
+
+  /** Filtered and sorted copy of `semesters`. */
+  apply(semesters) {
+    const q = this.query.trim().toLowerCase();
+    let out = semesters.filter(s =>
+      (this.scale === 'all' || s.scale === this.scale) &&
+      (!q || String(s.name).toLowerCase().includes(q)));
+
+    const time = s => new Date(s.savedAt).getTime() || 0;
+    const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: 'base' });
+    const cmp = {
+      newest:     (a, b) => time(b) - time(a),
+      oldest:     (a, b) => time(a) - time(b),
+      'gpa-high': (a, b) => this._share(b) - this._share(a),
+      'gpa-low':  (a, b) => this._share(a) - this._share(b),
+      'name-az':  byName,
+      'name-za':  (a, b) => byName(b, a),
+    }[this.sort] || ((a, b) => time(b) - time(a));
+
+    // Array.prototype.sort is stable; ties fall back to newest first
+    return [...out].sort((a, b) => cmp(a, b) || (time(b) - time(a)));
+  },
+
+  reset() { this.query = ''; this.sort = 'newest'; this.scale = 'all'; },
+};
+
 
 /* ============================================================
    PLANNER MODULE — Target-GPA planner (Jira #18)
@@ -1572,15 +1841,41 @@ const UI = {
 
   /* ── SEMESTER HISTORY ── */
 
+  /** Show the controls only when there is something to sort, and keep the scale filter's options current. */
+  syncHistoryControls(all) {
+    const box = document.getElementById('history-controls');
+    if (!box) return;
+    if (all.length < 2) HistoryView.reset();
+    box.classList.toggle('hidden', all.length < 2);
+
+    const ids = [...new Set(all.map(s => s.scale))];
+    if (HistoryView.scale !== 'all' && !ids.includes(HistoryView.scale)) HistoryView.scale = 'all';
+    const sel = document.getElementById('history-filter-scale');
+    sel.replaceChildren(...[['all', 'All scales'], ...ids.map(id => [id, GRADE_SCALES[id]?.label ?? id])].map(([v, t]) => {
+      const o = document.createElement('option'); o.value = v; o.textContent = t; return o;
+    }));
+    sel.value = HistoryView.scale;
+    sel.classList.toggle('hidden', ids.length < 2);
+    document.getElementById('history-sort').value = HistoryView.sort;
+    const q = document.getElementById('history-search');
+    if (q.value !== HistoryView.query) q.value = HistoryView.query;
+  },
+
   renderHistory() {
     try {
-      const semesters = Storage.loadSemesters();
+      const all = Storage.loadSemesters();
       const list = this.els.historyList;
       list.innerHTML = '';
 
-      const hasHistory = semesters.length > 0;
+      this.syncHistoryControls(all);
+      const semesters = HistoryView.apply(all);
+
+      const hasHistory = all.length > 0;
       this.els.historyEmpty.classList.toggle('hidden', hasHistory);
-      this.els.historyCount.textContent = `${semesters.length} saved`;
+      document.getElementById('history-no-match')?.classList.toggle('hidden', !hasHistory || semesters.length > 0);
+      this.els.historyCount.textContent = semesters.length === all.length
+        ? `${all.length} saved`
+        : `${semesters.length} of ${all.length} saved`;
 
       if (!hasHistory) return;
 
@@ -2268,6 +2563,7 @@ function setEditBanner(name) {
 function endEditing() {
   State.editingId = null;
   setEditBanner(null);
+  Draft.schedule();                    // the draft no longer points at a saved semester
 }
 
 /** Load a saved semester into the calculator. Saving then updates that entry. */
@@ -2416,6 +2712,8 @@ function wireEvents() {
     const $ = id => document.getElementById(id);
     const closeRestore = () => { $('restore-modal').hidden = true; document.body.style.overflow = ''; pendingBackup = null; };
 
+    $('transcript-csv-btn')?.addEventListener('click', () => Export.transcriptCSV());
+    $('transcript-pdf-btn')?.addEventListener('click', () => Export.transcriptPDF());
     $('backup-btn').addEventListener('click', () => {
       if (Storage.loadSemesters().length === 0) return UI.toast('No saved semesters to back up.', 'info');
       const stamp = new Date().toISOString().slice(0, 10);
@@ -2571,6 +2869,11 @@ function wireEvents() {
         }
       });
     }
+
+    /* ── History search / sort / filter (#14) ── */
+    document.getElementById('history-search')?.addEventListener('input', e => { HistoryView.query = e.target.value; UI.renderHistory(); });
+    document.getElementById('history-sort')?.addEventListener('change', e => { HistoryView.sort = e.target.value; UI.renderHistory(); });
+    document.getElementById('history-filter-scale')?.addEventListener('change', e => { HistoryView.scale = e.target.value; UI.renderHistory(); });
 
     /* ── Clear History ── */
     els.clearHistoryBtn.addEventListener('click', () => {
@@ -2845,6 +3148,9 @@ const App = {
         addCourse();
       }
       UI.els.draftBanner?.classList.toggle('hidden', !restored);
+      if (restored && State.editingId) {
+        setEditBanner(Storage.loadSemesters().find(x => x.id === State.editingId)?.name);
+      }
       Draft.arm();
       UI.renderHistory();
       CGPA.updateDisplay();

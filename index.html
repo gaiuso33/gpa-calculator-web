@@ -252,6 +252,8 @@
           <span class="course-count" id="history-count">0 saved</span>
         </div>
         <div style="display:flex; gap:8px;">
+          <button class="btn btn-outline btn-sm" id="transcript-csv-btn" title="All saved semesters on the active scale, with CGPA, as CSV">Transcript CSV</button>
+          <button class="btn btn-outline btn-sm" id="transcript-pdf-btn" title="All saved semesters on the active scale, with CGPA, as PDF">Transcript PDF</button>
           <button class="btn btn-outline btn-sm" id="backup-btn">⬇ Backup</button>
           <button class="btn btn-outline btn-sm" id="restore-btn">⬆ Restore</button>
           <button class="btn btn-danger-ghost btn-sm" id="clear-history-btn" title="Delete all saved semesters">Clear
@@ -260,8 +262,28 @@
         <input type="file" id="restore-file" accept=".json,application/json" hidden />
       </div>
 
+      <!-- Search / sort / filter; shown when there are 2+ saved semesters (#14) -->
+      <div class="history-controls hidden" id="history-controls">
+        <input type="search" id="history-search" class="field-input" placeholder="Search semesters…"
+          aria-label="Search saved semesters" autocomplete="off" />
+        <select id="history-sort" class="field-input" aria-label="Sort saved semesters">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="gpa-high">GPA: high to low</option>
+          <option value="gpa-low">GPA: low to high</option>
+          <option value="name-az">Name: A to Z</option>
+          <option value="name-za">Name: Z to A</option>
+        </select>
+        <select id="history-filter-scale" class="field-input" aria-label="Filter by grading scale"></select>
+      </div>
+
       <div id="history-list" class="history-list" role="list">
         <!-- History cards injected by JS -->
+      </div>
+
+      <div class="empty-state hidden" id="history-no-match" aria-live="polite">
+        <p class="empty-title">No semesters match</p>
+        <p class="empty-sub">Try a different search or choose "All scales".</p>
       </div>
 
       <div class="empty-state" id="history-empty" aria-live="polite">
