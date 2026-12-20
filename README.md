@@ -13,6 +13,7 @@ Calculate your GPA, track it across semesters, and plan the grades you need to r
 - **Retake rules:** count every attempt, the latest only, or the best only (courses are matched by course code)
 
 **Track**
+- **Transcript export:** one CSV or PDF with every saved semester on the active scale, each course, per-semester and running cumulative GPA, CGPA and classification. It follows the retake rule (a superseded attempt is listed but marked not counted), and notes any semesters left out because they use another scale
 - Search, sort (date, GPA, name) and filter saved semesters by scale. This only changes what you see, never what is stored or backed up
 - Save semesters, then view, **edit**, rename or delete them. Editing loads a semester into the calculator; Save updates that entry in place, or you can save it as a new one
 - Cumulative GPA (CGPA) with an improving / stable / declining trend
