@@ -195,3 +195,7 @@ Licence texts are kept next to the files in `assets/`.
 ## License
 
 [MIT](LICENSE)
+
+## Accessibility
+
+Keyboard, screen-reader and contrast notes live in [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md).
