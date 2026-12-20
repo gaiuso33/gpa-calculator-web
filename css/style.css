@@ -1554,3 +1554,14 @@ select.field-input option {
   .history-controls { grid-template-columns: 1fr 1fr; }
   .history-controls #history-search { grid-column: 1 / -1; }
 }
+/* Honours bonus column (#9): hidden unless the toggle is on */
+.course-list:not(.weighted) .bonus-group,
+.course-table-head:not(.weighted) .bonus-head { display: none; }
+
+/* Desktop only: on phones the row is a 2-column card and the bonus field just becomes one more cell */
+@media (min-width: 641px) {
+  .course-list.weighted .course-row,
+  .course-table-head.weighted {
+    grid-template-columns: 2.5fr 1.2fr 80px 90px 70px 60px 36px;
+  }
+}

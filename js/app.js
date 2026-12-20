@@ -102,6 +102,8 @@ const parseStatus = raw => {
   const t = String(raw ?? '').trim().toLowerCase();
   return Object.keys(STATUSES).find(k => k === t || STATUSES[k].aliases.includes(t)) || '';
 };
+const WEIGHTED_KEY = 'gpapro_weighted';
+const MAX_BONUS = 2;          // most extra grade points one course can carry (honours / weighted courses, #9)
 const RING_CIRCUMFERENCE = 2 * Math.PI * 52;
 
 
@@ -113,6 +115,7 @@ const State = {
   courses: [],
   scale: '5.0',
   repeatRule: 'all',
+  weighted: false,            // show the per-course bonus field (#9)
   editingId: null,            // id of the saved semester loaded for editing (#6)
   theme: 'dark',
   _idCounter: 0,
@@ -132,6 +135,18 @@ const Calculator = {
     if (!grade) return null;
     const points = GRADE_SCALES[scale]?.grades;
     return points?.[grade] ?? null;
+  },
+
+  /** Honours bonus on a course: 0 to MAX_BONUS extra grade points; blank or invalid counts as 0. */
+  bonusOf(c) {
+    const b = parseFloat(c && c.bonus);
+    return isFinite(b) ? Math.min(Math.max(b, 0), MAX_BONUS) : 0;
+  },
+
+  /** Grade points per unit including the bonus, or null when the course has no valid grade. */
+  effectiveGP(c, scale) {
+    const gp = this.gradePoint(c.grade, scale);
+    return gp === null ? null : gp + this.bonusOf(c);
   },
 
   coursePoints(unit, grade, scale) {
@@ -155,7 +170,7 @@ const Calculator = {
       if (!k || !this._isValid(c, scale)) return;                // blank/invalid retakes never replace a real grade
       const cur = winner.get(k);
       if (cur === undefined || rule === 'latest' ||
-        this.gradePoint(c.grade, scale) >= this.gradePoint(courses[cur].grade, scale)) winner.set(k, i);
+        this.effectiveGP(c, scale) >= this.effectiveGP(courses[cur], scale)) winner.set(k, i);
     });
     const keep = new Set(winner.values());
     return courses.filter((c, i) => !key(c) || !this._isValid(c, scale) || keep.has(i));
@@ -186,7 +201,7 @@ const Calculator = {
       const unit = parseFloat(course.unit);
       const st = statusOf(course);
       if (st) { if (unit > 0) otherUnits[st] += unit; continue; }
-      const gp = this.gradePoint(course.grade, scale);
+      const gp = this.effectiveGP(course, scale);
       if (!course.grade || isNaN(unit) || unit <= 0 || gp === null) continue;
       totalPoints += unit * gp;
       totalUnits += unit;
@@ -268,7 +283,7 @@ const Storage = {
       for (const c of courses) {
         const u = parseFloat(c.unit);
         if (!c.grade || isNaN(u) || u <= 0 || !Object.hasOwn(table.grades, c.grade)) continue;
-        units += u; points += u * table.grades[c.grade]; valid++;
+        units += u; points += u * (table.grades[c.grade] + Calculator.bonusOf(c)); valid++;
       }
       const r2 = x => Math.round((x + 1e-9) * 100) / 100;
       return { gpa: units > 0 ? r2(points / units) : 0, totalUnits: units, totalPoints: r2(points), validCount: valid };
@@ -290,6 +305,7 @@ const Storage = {
           unit: (isFinite(n) && n > 0 && n <= 50) ? String(n) : '',
           grade: (!statusOf(c) && Object.hasOwn(table.grades, g)) ? g : '',
           ...(statusOf(c) ? { status: c.status } : {}),
+          ...(Calculator.bonusOf(c) > 0 ? { bonus: String(Calculator.bonusOf(c)) } : {}),
         };
       });
 
@@ -430,13 +446,14 @@ const Export = {
       const classInfo = Calculator.classify(result.gpa, scale);
       const scaleLabel = GRADE_SCALES[scale].label;
 
-      const header = ['Course Title', 'Course Code', 'Units', 'Grade', 'Grade Points', 'Status'];
+      const weighted = courses.some(c => Calculator.bonusOf(c) > 0);            // add a Bonus column only when used (#9)
+      const header = ['Course Title', 'Course Code', 'Units', 'Grade', ...(weighted ? ['Bonus'] : []), 'Grade Points', 'Status'];
 
       const rows = courses.map(c => {
         const unit = parseFloat(c.unit);
-        const gp = Calculator.gradePoint(c.grade, scale);
+        const gp = Calculator.effectiveGP(c, scale);
         const pts = (unit > 0 && gp !== null) ? (unit * gp).toFixed(2) : '';
-        return [c.title || '', c.code || '', c.unit || '', c.grade || '', pts, statusOf(c) ? STATUSES[c.status].label : 'Graded'];
+        return [c.title || '', c.code || '', c.unit || '', c.grade || '', ...(weighted ? [Calculator.bonusOf(c) || ''] : []), pts, statusOf(c) ? STATUSES[c.status].label : 'Graded'];
       });
 
       const summary = [
@@ -522,17 +539,19 @@ const Export = {
       doc.text(`Total Units: ${result.totalUnits}   |   Grade Points: ${result.totalPoints.toFixed(2)}   |   Scale: ${scaleLabel}`, 70, 65);
 
       /* Course Table */
+      const weighted = courses.some(c => Calculator.bonusOf(c) > 0);
       const tableBody = courses
         .filter(c => c.title || c.unit || c.grade || statusOf(c))
         .map(c => {
           const unit = parseFloat(c.unit);
-          const gp = Calculator.gradePoint(c.grade, scale);
+          const gp = Calculator.effectiveGP(c, scale);
           const pts = (unit > 0 && gp !== null) ? (unit * gp).toFixed(2) : '—';
           return [
             c.title || '—',
             c.code || '—',
             c.unit || '—',
             c.grade || '—',
+            ...(weighted ? [Calculator.bonusOf(c) ? `+${Calculator.bonusOf(c)}` : '—'] : []),
             gp !== null ? String(gp) : '—',
             pts,
             statusOf(c) ? STATUSES[c.status].label : 'Graded',
@@ -541,7 +560,7 @@ const Export = {
 
       doc.autoTable({
         startY: 82,
-        head: [['Course Title', 'Code', 'Units', 'Grade', 'GP/Unit', 'Total GP', 'Status']],
+        head: [['Course Title', 'Code', 'Units', 'Grade', ...(weighted ? ['Bonus'] : []), 'GP/Unit', 'Total GP', 'Status']],
         body: tableBody,
         theme: 'grid',
         headStyles: {
@@ -790,7 +809,12 @@ const Import = {
       const valid = Object.keys(scale.grades).join(', ');
       return { error: `${label}: grade "${raw.grade}" is not valid on the ${State.scale} scale (use ${valid})` };
     }
-    return { course: { id: State.nextId(), title, code, unit: String(n), grade, ...(status ? { status } : {}) } };
+    const bonusRaw = String(raw.bonus ?? '').trim();
+    const bonus = bonusRaw === '' ? NaN : parseFloat(bonusRaw);
+    if (bonusRaw !== '' && (isNaN(bonus) || bonus < 0 || bonus > MAX_BONUS)) {
+      return { error: `${label}: bonus "${bonusRaw}" must be a number from 0 to ${MAX_BONUS}` };
+    }
+    return { course: { id: State.nextId(), title, code, unit: String(n), grade, ...(status ? { status } : {}), ...(bonus > 0 ? { bonus: String(bonus) } : {}) } };
   },
 
   parseCSV(text) {
@@ -804,6 +828,7 @@ const Import = {
       unit: col(['unit', 'units', 'credit', 'credits']),
       grade: col(['grade']),
       status: col(['status']),
+      bonus: col(['bonus', 'bonus points', 'weight bonus']),
     };
     if (idx.title < 0 || idx.unit < 0) throw new Error('CSV needs "Course Title" and "Units" columns');
 
@@ -813,6 +838,7 @@ const Import = {
         title: r[idx.title], code: idx.code >= 0 ? r[idx.code] : '',
         unit: r[idx.unit], grade: idx.grade >= 0 ? r[idx.grade] : '',
         status: idx.status >= 0 ? r[idx.status] : '',
+        bonus: idx.bonus >= 0 ? r[idx.bonus] : '',
       }, `Row ${i + 2}`);
       res.error ? errors.push(res.error) : courses.push(res.course);
     });
@@ -827,6 +853,7 @@ const Import = {
     list.forEach((c, i) => {
       const res = this._validate({
         title: c.title ?? c.name, code: c.code, unit: c.unit ?? c.units, grade: c.grade, status: c.status,
+        title: c.title ?? c.name, code: c.code, unit: c.unit ?? c.units, grade: c.grade, bonus: c.bonus,
       }, `Item ${i + 1}`);
       res.error ? errors.push(res.error) : courses.push(res.course);
     });
@@ -965,7 +992,7 @@ const Draft = {
         scale,
         editingId: editingId || null,          // which saved semester these rows came from, if any (#6)
         savedAt: new Date().toISOString(),
-        courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade, status: statusOf(c) })),
+        courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade, status: statusOf(c), bonus: c.bonus || '' })),
       }));
       return true;
     } catch (err) {
@@ -984,7 +1011,7 @@ const Draft = {
       const str = v => (v === undefined || v === null) ? '' : String(v);
       const courses = d.courses
         .filter(c => c && typeof c === 'object')
-        .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade), status: statusOf(c) }));
+        .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade), status: statusOf(c), bonus: str(c.bonus) }));
       if (this._isBlank(courses)) return null;
       return { scale: str(d.scale), editingId: str(d.editingId), courses };
     } catch (err) {
@@ -1752,6 +1779,20 @@ const UI = {
         <span class="field-error" role="alert"></span>
       </div>
 
+      <div class="field-group bonus-group">
+        <input
+          type="number"
+          class="field-input course-bonus"
+          placeholder="+0"
+          value="${this._escape(course.bonus || '')}"
+          min="0"
+          max="${MAX_BONUS}"
+          step="0.5"
+          aria-label="Honours bonus grade points (0 to ${MAX_BONUS})"
+        />
+        <span class="field-error" role="alert"></span>
+      </div>
+
       <div class="gp-display" aria-label="Grade points for this course">
         <span class="gp-value">—</span>
         <span class="gp-label">GP</span>
@@ -1781,7 +1822,7 @@ const UI = {
   _updateRowGP(row, course, scale) {
     try {
       const unit = parseFloat(course.unit);
-      const gp = Calculator.gradePoint(course.grade, scale);
+      const gp = Calculator.effectiveGP(course, scale);
       const total = (unit > 0 && gp !== null) ? (unit * gp).toFixed(2) : null;
       const gpCell = row.querySelector('.gp-value');
       if (gpCell) {
@@ -1795,6 +1836,7 @@ const UI = {
 
   renderCourseList() {
     try {
+      if (!State.weighted && State.courses.some(c => Calculator.bonusOf(c) > 0)) setWeighted(true);   // data carries a bonus: show the field (#9)
       const list = this.els.courseList;
       list.innerHTML = '';
 
@@ -2021,14 +2063,15 @@ const UI = {
 
       const rows = sem.courses.map(c => {
         const unit = parseFloat(c.unit);
-        const gp = Calculator.gradePoint(c.grade, sem.scale);
+        const gp = Calculator.effectiveGP(c, sem.scale);
         const pts = (unit > 0 && gp !== null) ? (unit * gp).toFixed(2) : '—';
+        const bonus = Calculator.bonusOf(c);
         return `
           <tr>
             <td>${this._escape(c.title || '—')}</td>
             <td>${this._escape(c.code || '—')}</td>
             <td>${this._escape(c.unit || '—')}</td>
-            <td>${this._escape(statusOf(c) ? STATUSES[c.status].label : (c.grade || '—'))}</td>
+            <td>${this._escape(statusOf(c) ? STATUSES[c.status].label : (c.grade || '—'))}${bonus && !statusOf(c) ? ` <small>(+${bonus})</small>` : ''}</td>
             <td>${gp !== null ? gp : '—'}</td>
             <td><strong>${pts}</strong></td>
           </tr>
@@ -2252,6 +2295,7 @@ function syncStateFromDOM() {
       unit: row.querySelector('.course-unit')?.value ?? '',
       grade: status ? '' : g,
       ...(status ? { status } : {}),
+      ...(row.querySelector('.course-bonus')?.value ? { bonus: row.querySelector('.course-bonus').value } : {}),
     });
   });
 }
@@ -2260,7 +2304,7 @@ function updateRowGP(row) {
   try {
     const unit = parseFloat(row.querySelector('.course-unit')?.value);
     const grade = row.querySelector('.course-grade')?.value;
-    const gp = Calculator.gradePoint(grade, State.scale);
+    const gp = Calculator.effectiveGP({ grade, bonus: row.querySelector('.course-bonus')?.value }, State.scale);
     const total = (unit > 0 && gp !== null) ? (unit * gp).toFixed(2) : null;
     const cell = row.querySelector('.gp-value');
     if (cell) {
@@ -2662,6 +2706,34 @@ function discardDraft() {
 }
 
 
+/* ── Honours bonus toggle (#9) ── */
+
+/** Show or hide the per-course bonus field. Hiding it never silently changes GPA: see the toggle handler. */
+function setWeighted(on) {
+  State.weighted = !!on;
+  try { localStorage.setItem(WEIGHTED_KEY, State.weighted ? '1' : '0'); } catch { /* storage may be unavailable */ }
+  document.getElementById('course-list')?.classList.toggle('weighted', State.weighted);
+  document.querySelector('.course-table-head')?.classList.toggle('weighted', State.weighted);
+  const cb = document.getElementById('weighted-toggle');
+  if (cb) cb.checked = State.weighted;
+}
+
+function onWeightedToggle(checked) {
+  if (checked) { setWeighted(true); return; }
+  syncStateFromDOM();
+  if (State.courses.some(c => Calculator.bonusOf(c) > 0)) {
+    UndoManager.saveState();                                    // bonuses are removed, so make it undoable
+    State.courses = State.courses.map(({ bonus, ...rest }) => rest);
+    setWeighted(false);
+    UI.renderCourseList();
+    UI.updateDashboard();
+    UI.toast('Bonus points removed. Ctrl+Z to undo.', 'info');
+  } else {
+    setWeighted(false);
+  }
+}
+
+
 /* ============================================================
    13. SAVE SEMESTER FLOW
    ============================================================ */
@@ -2875,6 +2947,9 @@ function wireEvents() {
       UI.toast({ all: 'Counting every attempt', latest: 'Retakes: latest attempt only', best: 'Retakes: best attempt only' }[State.repeatRule], 'info');
     });
 
+    /* ── Honours bonus toggle (#9) ── */
+    document.getElementById('weighted-toggle')?.addEventListener('change', e => onWeightedToggle(e.target.checked));
+
     /* ── Theme Toggle ── */
     els.themeToggle.addEventListener('click', () => UI.toggleTheme());
 
@@ -2952,6 +3027,11 @@ function wireEvents() {
         if (errEl?.classList.contains('field-error')) {
           errEl.textContent = '';
           target.classList.remove('error');
+        }
+
+        if (target.classList.contains('course-bonus') && target.value !== '') {
+          const b = parseFloat(target.value);
+          if (isNaN(b) || b < 0 || b > MAX_BONUS) showFieldError(target.nextElementSibling, `0 to ${MAX_BONUS}`);
         }
 
         if (target.classList.contains('course-unit')) {
@@ -3181,6 +3261,7 @@ const App = {
       CardUI.init();
       UI.populatePlannerTargets();
 
+      try { setWeighted(localStorage.getItem(WEIGHTED_KEY) === '1'); } catch { /* ignore */ }
       /* ── Initialize: restore the unsaved draft (#5), else start with one blank row ── */
       const restored = Draft.restore();
       if (restored) {

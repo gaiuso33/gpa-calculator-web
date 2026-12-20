@@ -14,7 +14,7 @@ describe('Draft.save / load', () => {
     assert.equal(app.Draft.save([c('Calculus', '3', 'A', 'MAT101')], '4.0'), true);
     const d = app.Draft.load();
     assert.equal(d.scale, '4.0');
-    assert.deepEqual(d.courses, [{ title: 'Calculus', code: 'MAT101', unit: '3', grade: 'A', status: '' }]);
+    assert.deepEqual(d.courses, [{ title: 'Calculus', code: 'MAT101', unit: '3', grade: 'A', status: '', bonus: '' }]);
   });
 
   it('stores a half-filled row (a title with no grade yet)', () => {
@@ -40,7 +40,7 @@ describe('Draft.save / load', () => {
     app.store.set('gpapro_draft', JSON.stringify({
       scale: '5.0', courses: [null, 7, { title: 'A', unit: 3, grade: null }],
     }));
-    assert.deepEqual(app.Draft.load().courses, [{ title: 'A', code: '', unit: '3', grade: '', status: '' }]);
+    assert.deepEqual(app.Draft.load().courses, [{ title: 'A', code: '', unit: '3', grade: '', status: '', bonus: '' }]);
   });
 
   it('clear() removes the draft', () => {
