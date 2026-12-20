@@ -2953,6 +2953,12 @@ function wireEvents() {
     /* ── Honours bonus toggle (#9) ── */
     document.getElementById('weighted-toggle')?.addEventListener('change', e => onWeightedToggle(e.target.checked));
 
+    /* ── Privacy notice (#17) ── */
+    const privacyModal = document.getElementById('privacy-modal');
+    document.getElementById('privacy-btn')?.addEventListener('click', () => { privacyModal.hidden = false; });
+    document.getElementById('privacy-close')?.addEventListener('click', () => { privacyModal.hidden = true; });
+    privacyModal?.addEventListener('click', e => { if (e.target === privacyModal) privacyModal.hidden = true; });
+
     /* ── Theme Toggle ── */
     els.themeToggle.addEventListener('click', () => UI.toggleTheme());
 
