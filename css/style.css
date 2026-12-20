@@ -1487,6 +1487,19 @@ select.field-input option {
 
 /* Banner while editing a saved semester (#6) */
 .edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-dim);
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
 /* CGPA per-scale breakdown (#13) */
 .cgpa-breakdown {
   margin-top: 8px;
@@ -1540,4 +1553,15 @@ select.field-input option {
 @media (max-width: 640px) {
   .history-controls { grid-template-columns: 1fr 1fr; }
   .history-controls #history-search { grid-column: 1 / -1; }
+}
+/* Honours bonus column (#9): hidden unless the toggle is on */
+.course-list:not(.weighted) .bonus-group,
+.course-table-head:not(.weighted) .bonus-head { display: none; }
+
+/* Desktop only: on phones the row is a 2-column card and the bonus field just becomes one more cell */
+@media (min-width: 641px) {
+  .course-list.weighted .course-row,
+  .course-table-head.weighted {
+    grid-template-columns: 2.5fr 1.2fr 80px 90px 70px 60px 36px;
+  }
 }

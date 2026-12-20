@@ -10,8 +10,6 @@
   <!-- Google Fonts: Sora (headings) + Plus Jakarta Sans (body) -->
   <link rel="stylesheet" href="css/fonts.css" />
   <link rel="stylesheet" href="css/style.css" />
-
-  <link rel="stylesheet" href="css/style.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#080c18" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
@@ -153,6 +151,10 @@
               <option value="best">Best only</option>
             </select>
           </label>
+          <label class="scale-pill" style="padding:3px 10px" title="Add extra grade points to honours or weighted courses">
+            <input type="checkbox" id="weighted-toggle" />
+            <span class="scale-label" style="display:inline">Honours bonus</span>
+          </label>
           <button class="btn btn-outline btn-sm" id="import-btn" aria-label="Import courses from CSV or JSON">
             <span aria-hidden="true">📥</span> Import
           </button>
@@ -177,6 +179,7 @@
         <span>Code</span>
         <span>Units</span>
         <span>Grade</span>
+        <span class="bonus-head">Bonus</span>
         <span>GP</span>
         <span></span>
       </div>

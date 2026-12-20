@@ -3,7 +3,7 @@
  * install and works fully offline. Serve cache-first, refresh in the background.
  * Bump CACHE_VERSION whenever shipped files change.
  */
-const CACHE_VERSION = 'gpapro-v4';
+const CACHE_VERSION = 'gpapro-v5';
 
 const APP_SHELL = [
   './',
