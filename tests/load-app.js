@@ -20,7 +20,7 @@ function loadApp(opts = {}) {
       clear: () => store.clear(),
     },
     window:   { addEventListener: noop, ...(opts.window || {}) },   // opts.window lets a test supply e.g. jspdf
-    document: { addEventListener: noop },
+    document: { addEventListener: noop, ...(opts.document || {}) },
   };
   vm.createContext(sandbox);
 
