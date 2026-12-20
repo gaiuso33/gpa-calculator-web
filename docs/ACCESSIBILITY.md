@@ -21,7 +21,7 @@ Last checked: 20 Dec 2026, Chromium, desktop width, keyboard only.
 - **Errors**: field messages are `role="alert"`; invalid fields carry `aria-invalid` and `aria-describedby`. Toasts are a polite live region.
 - **Focus**: a 2px `:focus-visible` ring (blue, 3:1 or better in both themes) on all controls; skip link to `#main`.
 - **Motion**: `prefers-reduced-motion: reduce` shortens every animation and transition.
-- **Contrast**: text and status colours meet 4.5:1 on every surface in both themes (`--text-faint`, the light-theme green, amber, red and badge colours were darkened or lightened to get there). Re-check with the ratio script in the PR description of #11 after changing a colour token.
+- **Contrast**: text and status colours meet 4.5:1 on every surface in both themes (`--text-faint`, the light-theme green, amber, red and badge colours were darkened or lightened to get there). Re-check the ratios (WCAG relative-luminance formula) whenever a colour token changes.
 
 ## Known gaps
 
