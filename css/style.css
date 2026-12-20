@@ -1487,6 +1487,19 @@ select.field-input option {
 
 /* Banner while editing a saved semester (#6) */
 .edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-dim);
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
 /* CGPA per-scale breakdown (#13) */
 .cgpa-breakdown {
   margin-top: 8px;
