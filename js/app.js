@@ -926,7 +926,7 @@ const Draft = {
   },
 
   /** Write the draft now. Returns true if a draft was stored. Fails silently: autosave must never nag. */
-  save(courses = State.courses, scale = State.scale) {
+  save(courses = State.courses, scale = State.scale, editingId = State.editingId) {
     try {
       if (this._isBlank(courses)) {
         localStorage.removeItem(DRAFT_KEY);
@@ -935,6 +935,7 @@ const Draft = {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({
         v: 1,
         scale,
+        editingId: editingId || null,          // which saved semester these rows came from, if any (#6)
         savedAt: new Date().toISOString(),
         courses: courses.map(c => ({ title: c.title, code: c.code, unit: c.unit, grade: c.grade })),
       }));
@@ -957,7 +958,7 @@ const Draft = {
         .filter(c => c && typeof c === 'object')
         .map(c => ({ title: str(c.title), code: str(c.code), unit: str(c.unit), grade: str(c.grade) }));
       if (this._isBlank(courses)) return null;
-      return { scale: str(d.scale), courses };
+      return { scale: str(d.scale), editingId: str(d.editingId), courses };
     } catch (err) {
       console.warn('GPA Pro: ignoring unreadable draft', err);
       return null;
@@ -975,6 +976,9 @@ const Draft = {
       courses = Scales.reconcileGrades(courses, State.scale).courses;   // scale was deleted: drop grades that no longer exist
     }
     State.courses = courses.map(c => ({ id: State.nextId(), ...c }));
+    // Keep "editing a saved semester" only if that semester still exists (Update may also change its scale)
+    const target = d.editingId && Storage.loadSemesters().find(x => x.id === d.editingId);
+    State.editingId = target ? target.id : null;
     return true;
   },
 
@@ -1179,6 +1183,62 @@ const CGPA = {
     }));
   },
 };
+
+/* ============================================================
+   HISTORY VIEW — search / sort / filter the saved semesters (#14)
+   A view only: Storage order is never changed, so backup, restore,
+   CGPA and the edit/rename/delete actions are unaffected.
+   ============================================================ */
+
+const HistoryView = {
+  query: '',
+  sort: 'newest',
+  scale: 'all',
+
+  SORTS: {
+    newest:   'Newest first',
+    oldest:   'Oldest first',
+    'gpa-high': 'GPA: high to low',
+    'gpa-low':  'GPA: low to high',
+    'name-az':  'Name: A to Z',
+    'name-za':  'Name: Z to A',
+  },
+
+  /** GPA as a share of its scale's maximum, so 4.0 and 5.0 semesters sort fairly together. */
+  _share(sem) {
+    const max = GRADE_SCALES[sem.scale]?.max;
+    return max ? sem.gpa / max : sem.gpa;
+  },
+
+  isDefault() {
+    return !this.query.trim() && this.scale === 'all' && this.sort === 'newest';
+  },
+
+  /** Filtered and sorted copy of `semesters`. */
+  apply(semesters) {
+    const q = this.query.trim().toLowerCase();
+    let out = semesters.filter(s =>
+      (this.scale === 'all' || s.scale === this.scale) &&
+      (!q || String(s.name).toLowerCase().includes(q)));
+
+    const time = s => new Date(s.savedAt).getTime() || 0;
+    const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: 'base' });
+    const cmp = {
+      newest:     (a, b) => time(b) - time(a),
+      oldest:     (a, b) => time(a) - time(b),
+      'gpa-high': (a, b) => this._share(b) - this._share(a),
+      'gpa-low':  (a, b) => this._share(a) - this._share(b),
+      'name-az':  byName,
+      'name-za':  (a, b) => byName(b, a),
+    }[this.sort] || ((a, b) => time(b) - time(a));
+
+    // Array.prototype.sort is stable; ties fall back to newest first
+    return [...out].sort((a, b) => cmp(a, b) || (time(b) - time(a)));
+  },
+
+  reset() { this.query = ''; this.sort = 'newest'; this.scale = 'all'; },
+};
+
 
 /* ============================================================
    PLANNER MODULE — Target-GPA planner (Jira #18)
@@ -1781,15 +1841,41 @@ const UI = {
 
   /* ── SEMESTER HISTORY ── */
 
+  /** Show the controls only when there is something to sort, and keep the scale filter's options current. */
+  syncHistoryControls(all) {
+    const box = document.getElementById('history-controls');
+    if (!box) return;
+    if (all.length < 2) HistoryView.reset();
+    box.classList.toggle('hidden', all.length < 2);
+
+    const ids = [...new Set(all.map(s => s.scale))];
+    if (HistoryView.scale !== 'all' && !ids.includes(HistoryView.scale)) HistoryView.scale = 'all';
+    const sel = document.getElementById('history-filter-scale');
+    sel.replaceChildren(...[['all', 'All scales'], ...ids.map(id => [id, GRADE_SCALES[id]?.label ?? id])].map(([v, t]) => {
+      const o = document.createElement('option'); o.value = v; o.textContent = t; return o;
+    }));
+    sel.value = HistoryView.scale;
+    sel.classList.toggle('hidden', ids.length < 2);
+    document.getElementById('history-sort').value = HistoryView.sort;
+    const q = document.getElementById('history-search');
+    if (q.value !== HistoryView.query) q.value = HistoryView.query;
+  },
+
   renderHistory() {
     try {
-      const semesters = Storage.loadSemesters();
+      const all = Storage.loadSemesters();
       const list = this.els.historyList;
       list.innerHTML = '';
 
-      const hasHistory = semesters.length > 0;
+      this.syncHistoryControls(all);
+      const semesters = HistoryView.apply(all);
+
+      const hasHistory = all.length > 0;
       this.els.historyEmpty.classList.toggle('hidden', hasHistory);
-      this.els.historyCount.textContent = `${semesters.length} saved`;
+      document.getElementById('history-no-match')?.classList.toggle('hidden', !hasHistory || semesters.length > 0);
+      this.els.historyCount.textContent = semesters.length === all.length
+        ? `${all.length} saved`
+        : `${semesters.length} of ${all.length} saved`;
 
       if (!hasHistory) return;
 
@@ -2476,6 +2562,7 @@ function setEditBanner(name) {
 function endEditing() {
   State.editingId = null;
   setEditBanner(null);
+  Draft.schedule();                    // the draft no longer points at a saved semester
 }
 
 /** Load a saved semester into the calculator. Saving then updates that entry. */
@@ -2782,6 +2869,11 @@ function wireEvents() {
       });
     }
 
+    /* ── History search / sort / filter (#14) ── */
+    document.getElementById('history-search')?.addEventListener('input', e => { HistoryView.query = e.target.value; UI.renderHistory(); });
+    document.getElementById('history-sort')?.addEventListener('change', e => { HistoryView.sort = e.target.value; UI.renderHistory(); });
+    document.getElementById('history-filter-scale')?.addEventListener('change', e => { HistoryView.scale = e.target.value; UI.renderHistory(); });
+
     /* ── Clear History ── */
     els.clearHistoryBtn.addEventListener('click', () => {
       try {
@@ -3055,6 +3147,9 @@ const App = {
         addCourse();
       }
       UI.els.draftBanner?.classList.toggle('hidden', !restored);
+      if (restored && State.editingId) {
+        setEditBanner(Storage.loadSemesters().find(x => x.id === State.editingId)?.name);
+      }
       Draft.arm();
       UI.renderHistory();
       CGPA.updateDisplay();

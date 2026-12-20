@@ -27,6 +27,7 @@ function loadApp(opts = {}) {
   const publish = `
 ;globalThis.__gpa = {
   GRADE_SCALES, CLASSIFICATIONS, State, Calculator, Storage, Import, CGPA, Transcript, Export, UndoManager, UI,
+  GRADE_SCALES, CLASSIFICATIONS, State, Calculator, Storage, Import, CGPA, HistoryView, UndoManager, UI,
   GRADE_SCALES, CLASSIFICATIONS, State, Calculator, Storage, Import, CGPA, Draft,
   Planner: typeof Planner !== 'undefined' ? Planner : undefined,
   Scales:  typeof Scales  !== 'undefined' ? Scales  : undefined,
