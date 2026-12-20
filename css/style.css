@@ -1599,3 +1599,29 @@ select.field-input option {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* Trend chart (#15) */
+.trend-section { margin-bottom: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.trend-title { margin: 0 0 6px; font-size: 0.95rem; }
+.trend-scale { font-weight: 400; font-size: 0.75rem; color: var(--text-muted); margin-left: 6px; }
+.trend-legend { display: flex; gap: 14px; font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px; }
+.trend-legend i { display: inline-block; width: 18px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 3px solid var(--accent); }
+.trend-legend .lg-cgpa { border-top: 3px dashed var(--accent-2); }
+.trend-svg { width: 100%; height: auto; display: block; }
+.trend-grid { stroke: var(--border); stroke-width: 1; }
+.trend-tick { fill: var(--text-muted); font-size: 11px; }
+.trend-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+.trend-gpa { stroke: var(--accent); }
+.trend-cgpa { stroke: var(--accent-2); stroke-dasharray: 6 4; }
+.trend-gpa-dot { fill: var(--accent); stroke: var(--surface-2); stroke-width: 1.5; }
+.trend-cgpa-dot { fill: var(--accent-2); stroke: var(--surface-2); stroke-width: 1.5; }
+.trend-data { margin-top: 8px; font-size: 0.8rem; color: var(--text-muted); }
+.trend-data summary { cursor: pointer; }
+.trend-data table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.trend-data th, .trend-data td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+
+/* What-if banner (#15) */
+.whatif-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 12px; border: 1px dashed var(--accent-2); border-radius: 10px; background: var(--accent-2-dim); font-size: 0.82rem; color: var(--text); }
+.whatif-actions { display: flex; gap: 8px; }
+#whatif-btn.active { border-color: var(--accent-2); color: var(--accent-2); background: var(--accent-2-dim); }
