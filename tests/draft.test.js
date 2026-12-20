@@ -92,3 +92,43 @@ describe('Draft timing guards', () => {
     assert.equal(app.Draft.load().courses[0].title, 'Chem');
   });
 });
+
+describe('Draft + editing a saved semester', () => {
+  const saved = () => app.Storage.addSemester('Sem 1', [c('A', '3', 'A')],
+    app.Calculator.calculate([c('A', '3', 'A')], '5.0'), '5.0');
+
+  it('round-trips the editing id', () => {
+    const sem = saved();
+    app.Draft.save([c('A', '3', 'B')], '5.0', sem.id);
+    assert.equal(app.Draft.load().editingId, sem.id);
+  });
+
+  it('restore() re-links to the saved semester', () => {
+    const sem = saved();
+    app.Draft.save([c('A', '3', 'B')], '5.0', sem.id);
+    app.Draft.restore();
+    assert.equal(app.State.editingId, sem.id);
+  });
+
+  it('restore() drops the link when the semester was deleted meanwhile', () => {
+    const sem = saved();
+    app.Draft.save([c('A', '3', 'B')], '5.0', sem.id);
+    app.Storage.deleteSemester(sem.id);
+    app.Draft.restore();
+    assert.equal(app.State.editingId, null);
+  });
+
+  it('restore() keeps the link when the scale was switched while editing (Update can change a semester\'s scale)', () => {
+    const sem = saved();                                   // saved on 5.0
+    app.Draft.save([c('A', '3', 'B')], '4.0', sem.id);
+    app.Draft.restore();
+    assert.equal(app.State.scale, '4.0');
+    assert.equal(app.State.editingId, sem.id);
+  });
+
+  it('a draft with no editing id restores as a plain draft', () => {
+    app.Draft.save([c('A', '3', 'B')], '5.0');
+    app.Draft.restore();
+    assert.equal(app.State.editingId, null);
+  });
+});
