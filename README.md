@@ -127,6 +127,7 @@ JSON can be an array of courses, or `{ "courses": [...] }`:
 - Everything is stored in your browser's `localStorage` on your device. Nothing is sent anywhere.
 - There are no accounts, analytics or third-party requests. The PDF library and fonts are bundled with the app.
 - Data does not sync between devices or browsers. Clearing site data erases it, so use **Backup** regularly.
+- The full policy is in [PRIVACY.md](PRIVACY.md) and a short version is behind the **Privacy** link in the app's footer. It also covers what will change, and will be rewritten before release, if accounts or cloud sync are ever added.
 
 ## Project structure
 

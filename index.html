@@ -313,6 +313,12 @@
 
   </main>
 
+  <footer class="app-footer">
+    <button type="button" class="link-btn" id="privacy-btn">Privacy</button>
+    <span aria-hidden="true">·</span>
+    <span>No account, no server, no tracking.</span>
+  </footer>
+
 
   <!-- ===========================
        SAVE SEMESTER MODAL
@@ -419,6 +425,27 @@
       </div>
     </div>
   </div>
+  <!-- ===========================
+       PRIVACY MODAL (#17)
+  ============================ -->
+  <div class="modal-overlay" id="privacy-modal" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title" hidden>
+    <div class="modal">
+      <h3 class="modal-title" id="privacy-modal-title">🔒 Privacy</h3>
+      <p class="modal-desc">GPA Pro has no accounts and no server of its own. Your courses, grades and saved semesters stay in this browser, on this device.</p>
+      <ul class="privacy-list">
+        <li><strong>Stored on your device:</strong> saved semesters, your unsaved draft, your grading scale and settings (browser <code>localStorage</code>).</li>
+        <li><strong>Sent nowhere:</strong> no analytics, no ads, no third-party requests. The PDF library and fonts are bundled.</li>
+        <li><strong>Files you export</strong> (CSV, PDF, backup, share image) are created on your device and go where you save them.</li>
+        <li><strong>The web host</strong> can see normal connection details (such as your IP address) when you load the page, like any website.</li>
+        <li><strong>Delete it all:</strong> clear this site's data in your browser settings, or delete semesters from History. We cannot recover it for you, so use Backup.</li>
+        <li><strong>If accounts are ever added,</strong> this notice and the full policy (<code>PRIVACY.md</code> in the project repository) will be updated before they ship.</li>
+      </ul>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="privacy-close" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ===========================
        SCALE MODAL
   ============================ -->
