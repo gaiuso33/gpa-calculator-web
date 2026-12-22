@@ -982,6 +982,7 @@ const Draft = {
 
   /** Write the draft now. Returns true if a draft was stored. Fails silently: autosave must never nag. */
   save(courses = State.courses, scale = State.scale, editingId = State.editingId) {
+    if (WhatIf.active) return false;          // what-if edits are never persisted (#15)
     try {
       if (this._isBlank(courses)) {
         localStorage.removeItem(DRAFT_KEY);
@@ -1244,6 +1245,127 @@ const CGPA = {
    A view only: Storage order is never changed, so backup, restore,
    CGPA and the edit/rename/delete actions are unaffected.
    ============================================================ */
+
+/* ============================================================
+   TREND. GPA and CGPA across saved semesters (#15)
+   ============================================================ */
+const Trend = {
+  /** Oldest-first points for ONE scale: each semester's GPA and the running CGPA after it. Scales are never mixed. */
+  series(scale = State.scale, rule = State.repeatRule) {
+    const oldest = Storage.loadSemesters().filter(s => s.scale === scale).reverse();
+    const points = [];
+    oldest.forEach((sem, i) => {
+      const r = Calculator.calculate(sem.courses || [], scale, rule);
+      if (r.totalUnits <= 0) return;
+      const pool = Calculator.pool(oldest.slice(0, i + 1).reverse(), scale, rule);     // pool() wants newest-first
+      points.push({
+        name: String(sem.name || `Semester ${i + 1}`),
+        gpa: r.gpa,
+        cgpa: pool.units > 0 ? Math.round((pool.points / pool.units) * 100) / 100 : 0,
+      });
+    });
+    return points;
+  },
+
+  /** An SVG line chart (solid line + circles = GPA, dashed line + squares = CGPA) with a plain-language summary. */
+  svg(points, max, label) {
+    const W = 600, H = 240, L = 40, R = 16, T = 16, B = 44;
+    const iw = W - L - R, ih = H - T - B;
+    const x = i => L + (points.length === 1 ? iw / 2 : (iw * i) / (points.length - 1));
+    const y = v => T + ih - (Math.max(0, Math.min(v, max)) / max) * ih;
+    const esc = t => UI._escape(t);
+    const path = key => points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => f * max);
+    const first = points[0], last = points[points.length - 1];
+    const summary = `${label} trend over ${points.length} semesters. GPA went from ${first.gpa.toFixed(2)} to ${last.gpa.toFixed(2)}; CGPA from ${first.cgpa.toFixed(2)} to ${last.cgpa.toFixed(2)}, out of ${max}.`;
+    const short = n => (n.length > 12 ? n.slice(0, 11) + '…' : n);
+    return `<svg class="trend-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(summary)}">
+      ${ticks.map(t => `<line class="trend-grid" x1="${L}" x2="${W - R}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="trend-tick" x="${L - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${+t.toFixed(2)}</text>`).join('')}
+      <path class="trend-line trend-cgpa" d="${path('cgpa')}"/>
+      <path class="trend-line trend-gpa" d="${path('gpa')}"/>
+      ${points.map((p, i) => `<g><title>${esc(p.name)}: GPA ${p.gpa.toFixed(2)}, CGPA ${p.cgpa.toFixed(2)}</title>
+        <rect class="trend-dot trend-cgpa-dot" x="${(x(i) - 4).toFixed(1)}" y="${(y(p.cgpa) - 4).toFixed(1)}" width="8" height="8"/>
+        <circle class="trend-dot trend-gpa-dot" cx="${x(i).toFixed(1)}" cy="${y(p.gpa).toFixed(1)}" r="4.5"/>
+        <text class="trend-tick" x="${x(i).toFixed(1)}" y="${H - 22}" text-anchor="${i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'}">${esc(short(p.name))}</text></g>`).join('')}
+    </svg>`;
+  },
+
+  render() {
+    const box = document.getElementById('trend-section');
+    if (!box) return;
+    try {
+      const points = this.series();
+      box.classList.toggle('hidden', points.length < 2);
+      if (points.length < 2) { box.innerHTML = ''; return; }
+      const max = GRADE_SCALES[State.scale].max;
+      const label = GRADE_SCALES[State.scale].label;
+      const rows = points.map(p => `<tr><th scope="row">${UI._escape(p.name)}</th><td>${p.gpa.toFixed(2)}</td><td>${p.cgpa.toFixed(2)}</td></tr>`).join('');
+      box.innerHTML = `
+        <h3 class="trend-title">Trend <span class="trend-scale">${UI._escape(label)}</span></h3>
+        <div class="trend-legend" aria-hidden="true"><span><i class="lg-gpa"></i> GPA</span><span><i class="lg-cgpa"></i> CGPA</span></div>
+        ${this.svg(points, max, label)}
+        <details class="trend-data"><summary>Show as table</summary>
+          <table><thead><tr><th scope="col">Semester</th><th scope="col">GPA</th><th scope="col">CGPA</th></tr></thead><tbody>${rows}</tbody></table>
+        </details>`;
+    } catch (err) {
+      console.error('Trend render failed:', err);
+    }
+  },
+};
+
+/* ============================================================
+   WHAT-IF. Try grades without saving (#15)
+   ============================================================ */
+const WhatIf = {
+  active: false,
+  snapshot: null,          // the courses as they were when what-if started
+  baseline: null,          // GPA of that snapshot
+
+  enter() {
+    if (this.active) return;
+    this.snapshot = JSON.parse(JSON.stringify(State.courses));
+    this.baseline = Calculator.calculate(this.snapshot, State.scale, State.repeatRule).gpa;
+    this.active = true;
+    this._sync();
+    UI.toast('What-if mode: changes are not saved.', 'success');
+  },
+
+  /** Leave what-if. keep = true keeps the edited courses (and autosave resumes); false puts the originals back. */
+  exit(keep = false) {
+    if (!this.active) return;
+    this.active = false;
+    if (!keep) {
+      State.courses = JSON.parse(JSON.stringify(this.snapshot));
+      UI.renderCourseList();
+    }
+    this.snapshot = null;
+    this._sync();
+    UI.updateDashboard();
+  },
+
+  /** Difference between what-if GPA and the real one, rounded to 2 dp. */
+  delta(current) { return Math.round((current - this.baseline) * 100) / 100; },
+
+  refresh() {
+    const el = document.getElementById('whatif-text');
+    if (!this.active || !el) return;
+    const now = Calculator.calculate(State.courses, State.scale, State.repeatRule).gpa;
+    const d = this.delta(now);
+    el.textContent = `What-if: GPA ${now.toFixed(2)} (real ${this.baseline.toFixed(2)}, ${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d).toFixed(2)}). Nothing here is saved.`;
+  },
+
+  _sync() {
+    document.getElementById('whatif-banner')?.classList.toggle('hidden', !this.active);
+    const btn = document.getElementById('whatif-btn');
+    if (btn) { btn.setAttribute('aria-pressed', String(this.active)); btn.classList.toggle('active', this.active); }
+    const scaleSel = document.getElementById('grading-scale');
+    if (scaleSel) scaleSel.disabled = this.active;          // the snapshot belongs to one scale
+    const save = document.getElementById('save-btn');
+    if (save) { save.disabled = this.active; save.title = this.active ? 'Leave what-if mode to save' : 'Save semester to history (Ctrl+S)'; }
+    this.refresh();
+  },
+};
+
 
 const HistoryView = {
   query: '',
@@ -1899,6 +2021,7 @@ const UI = {
       }
       // Update CGPA display
       CGPA.updateDisplay();
+      WhatIf.refresh();
       Draft.schedule();                           // every State.courses change ends here (#5)
     } catch (err) {
       console.error('Dashboard update error:', err);
@@ -1945,6 +2068,7 @@ const UI = {
       const list = this.els.historyList;
       list.innerHTML = '';
 
+      Trend.render();
       this.syncHistoryControls(all);
       const semesters = HistoryView.apply(all);
 
@@ -2124,6 +2248,7 @@ const UI = {
   /* ── SAVE MODAL ── */
 
   openSaveModal() {
+    if (WhatIf.active) { this.toast('Leave what-if mode to save.', 'error'); return; }
     // When editing a saved semester, offer "Update" (default) or "Save as new" (#6)
     const editing = State.editingId ? Storage.loadSemesters().find(s => s.id === State.editingId) : null;
     document.getElementById('save-modal-title').textContent = editing ? '💾 Update Semester' : '💾 Save Semester';
@@ -2337,6 +2462,7 @@ function applyScale(scale, { silent = false } = {}) {
     UI.els.scaleLabel.textContent = `/ ${GRADE_SCALES[scale].max}`;
     UI.renderCourseList();                    // rebuilds rows: new grade options and fresh GP cells
     UI.updateDashboard();
+    Trend.render();
     if (UI.populatePlannerTargets) UI.populatePlannerTargets();
     if (!silent) {
       const notes = [];
@@ -2801,6 +2927,9 @@ function wireEvents() {
     els.undoBtn?.addEventListener('click', () => UndoManager.undo());
     els.redoBtn?.addEventListener('click', () => UndoManager.redo());
     els.discardDraftBtn?.addEventListener('click', discardDraft);
+    document.getElementById('whatif-btn')?.addEventListener('click', () => WhatIf.active ? WhatIf.exit(false) : WhatIf.enter());
+    document.getElementById('whatif-revert')?.addEventListener('click', () => WhatIf.exit(false));
+    document.getElementById('whatif-keep')?.addEventListener('click', () => WhatIf.exit(true));
 
     /* ── Save Semester ── */
     els.saveBtn.addEventListener('click', () => {
@@ -2947,6 +3076,7 @@ function wireEvents() {
       State.repeatRule = repeatSel.value;
       Storage.saveRepeatRule(State.repeatRule);
       UI.updateDashboard();
+      Trend.render();
       UI.toast({ all: 'Counting every attempt', latest: 'Retakes: latest attempt only', best: 'Retakes: best attempt only' }[State.repeatRule], 'info');
     });
 

@@ -156,6 +156,7 @@
             <input type="checkbox" id="weighted-toggle" />
             <span class="scale-label" style="display:inline">Honours bonus</span>
           </label>
+          <button class="btn btn-outline btn-sm" id="whatif-btn" type="button" aria-pressed="false" title="Try different grades without saving anything">🧪 What-if</button>
           <button class="btn btn-outline btn-sm" id="import-btn" aria-label="Import courses from CSV or JSON">
             <span aria-hidden="true">📥</span> Import
           </button>
@@ -163,6 +164,15 @@
             <span aria-hidden="true">＋</span> Add Course
           </button>
         </div>
+      </div>
+
+      <!-- What-if mode: edits are not saved (#15) -->
+      <div class="whatif-banner hidden" id="whatif-banner" role="status">
+        <span id="whatif-text"></span>
+        <span class="whatif-actions">
+          <button class="btn btn-ghost btn-sm" id="whatif-keep" type="button">Keep changes</button>
+          <button class="btn btn-outline btn-sm" id="whatif-revert" type="button">Revert &amp; exit</button>
+        </span>
       </div>
 
       <!-- Shown when an unsaved draft was restored on load (#5) -->
@@ -268,6 +278,8 @@
       </div>
 
       <!-- Search / sort / filter; shown when there are 2+ saved semesters (#14) -->
+      <div class="trend-section hidden" id="trend-section"></div>
+
       <div class="history-controls hidden" id="history-controls">
         <input type="search" id="history-search" class="field-input" placeholder="Search semesters…"
           aria-label="Search saved semesters" autocomplete="off" />
