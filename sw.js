@@ -3,7 +3,7 @@
  * install and works fully offline. Serve cache-first, refresh in the background.
  * Bump CACHE_VERSION whenever shipped files change.
  */
-const CACHE_VERSION = 'gpapro-v7';
+const CACHE_VERSION = 'gpapro-v8';
 
 const APP_SHELL = [
   './',
@@ -55,6 +55,9 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache  = await caches.open(CACHE_VERSION);
     const cached = await cache.match(req);
+
+    // The scanner files (~12 MB) are versioned with the cache name, so never re-download them in the background (#16).
+    if (cached && new URL(req.url).pathname.includes('/assets/vendor/ocr/')) return cached;
 
     const refresh = fetch(req)
       .then(res => { if (res && res.ok) cache.put(req, res.clone()); return res; })

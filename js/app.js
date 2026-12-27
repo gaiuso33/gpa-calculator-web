@@ -860,6 +860,16 @@ const Import = {
     return { courses, errors };
   },
 
+  /** Append courses to the list as one undoable step (also used by result scanning). */
+  addCourses(courses) {
+    UndoManager.saveState();
+    // Drop the untouched blank starter row if present
+    State.courses = State.courses.filter(c => c.title || c.unit || c.grade || statusOf(c));
+    State.courses.push(...courses);
+    UI.renderCourseList();
+    UI.updateDashboard();
+  },
+
   async handleImport(file) {
     try {
       if (!file) return;
@@ -877,17 +887,341 @@ const Import = {
         return;
       }
 
-      UndoManager.saveState();
-      // Drop the untouched blank starter row if present
-      State.courses = State.courses.filter(c => c.title || c.unit || c.grade || statusOf(c));
-      State.courses.push(...courses);
-      UI.renderCourseList();
-      UI.updateDashboard();                       // was Calculator.updateDashboard (didn't exist)
+      this.addCourses(courses);
       if (!errors.length) UI.toast(`${courses.length} course${courses.length !== 1 ? 's' : ''} imported!`, 'success');
     } catch (error) {
       console.error('Import error:', error);
       UI.toast(`Import failed: ${error.message}`, 'error');
     }
+  },
+};
+
+
+/* ============================================================
+   SCAN. Result sheet photo / PDF to courses (#16)
+   Text is recognised on the device (Tesseract.js, PDF.js); nothing is uploaded.
+   ============================================================ */
+const ScanParser = {
+  CODE: /\b([A-Za-z]{2,4})[\s\-–]?([0-9OoIl]{3})([A-Za-z]?)\b/,
+
+  /** Turn recognised text into course rows to review. Pure: no DOM, no network. */
+  parse(text, scale = State.scale, existing = []) {
+    const valid = new Set(Object.keys((GRADE_SCALES[scale] || GRADE_SCALES['5.0']).grades));
+    const lines = String(text || '').split(/\r?\n/)
+      .map(l => l.replace(/[|¦│┃_\[\]{}]/g, ' ').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    let rows = lines.map(l => this._line(l, valid, true)).filter(Boolean);
+    if (!rows.length) rows = lines.map(l => this._line(l, valid, false)).filter(Boolean);   // sheets with no code column
+
+    const seen = new Set(existing.map(c => (c.code || '').replace(/\s/g, '').toUpperCase()).filter(Boolean));
+    rows.forEach(r => {
+      const key = r.code.replace(/\s/g, '');
+      if (key && seen.has(key)) { r.issues.push('Already listed'); r.include = false; }
+      if (key) seen.add(key);
+    });
+    return rows;
+  },
+
+  _line(line, valid, needCode) {
+    let code = '', rest = line;
+    const m = needCode ? line.match(this.CODE) : null;
+    if (needCode) {
+      if (!m) return null;
+      const digits = m[2].replace(/[Oo]/g, '0').replace(/[Il]/g, '1');
+      if (!/[0-9]/.test(m[2]) || m.index > 6) return null;                     // "ALL" is not a course code; the code is the first column
+      code = `${m[1].toUpperCase()} ${digits}${(m[3] || '').toUpperCase()}`;
+      rest = line.slice(m.index + m[0].length).trim();
+    }
+    const tokens = rest.split(' ').filter(Boolean);
+    const isUnit = t => /^[1-9]$/.test(t);
+    const isGrade = t => /^[A-Fa-f][+-]?$/.test(t) || /^([A-Fa-f])\1$/i.test(t);          // OCR sometimes reads "C" as "c" or "Cc"
+
+    // units = first single digit that has a grade letter somewhere after it
+    let ui = -1;
+    for (let i = 0; i < tokens.length; i++) {
+      if (isUnit(tokens[i]) && tokens.slice(i + 1).some(isGrade)) { ui = i; break; }
+    }
+    if (!needCode && ui < 1) return null;
+    let gi = -1;
+    if (ui >= 0) gi = tokens.findIndex((t, i) => i > ui && isGrade(t));
+    else gi = tokens.findIndex(isGrade);
+    if (needCode === false && gi < 0) return null;
+
+    const titleEnd = ui >= 0 ? ui : (gi >= 0 ? gi : tokens.length);
+    const title = tokens.slice(0, titleEnd).join(' ').replace(/^[\-–:.,;]+|[\-–:.,;]+$/g, '').trim();
+    if (!needCode && title.replace(/[^A-Za-z]/g, '').length < 4) return null;
+    if (/^(total|tcp|tnu|gpa|cgpa|session|semester)\b/i.test(title)) return null;
+
+    const rawToken = gi >= 0 ? tokens[gi] : '';
+    const rawGrade = rawToken.replace(/^([A-Fa-f])\1$/i, '$1').replace(/^[a-f]/, ch => ch.toUpperCase());
+    const unsure = !!rawToken && rawToken !== rawGrade;                          // lower-case or doubled: the reader was guessing
+    const grade = valid.has(rawGrade) ? rawGrade : '';
+    const unit = ui >= 0 ? tokens[ui] : '';
+    const issues = [];
+    if (!title) issues.push('No title found');
+    if (!unit) issues.push('Units not found');
+    if (!grade) issues.push(rawGrade ? `Grade "${rawGrade}" is not on this scale` : 'Grade not found');
+    if (unsure && grade) issues.push('Check the grade');
+    return { title, code, unit, grade, include: !!(unit && grade && (title || code)) && !unsure, issues };
+  },
+};
+
+const Scan = {
+  BASE: 'assets/vendor/ocr/',
+  _loaded: {},
+  _worker: null,
+
+  _script(name) {
+    if (!this._loaded[name]) {
+      this._loaded[name] = new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = this.BASE + name;
+        el.onload = resolve;
+        el.onerror = () => { delete this._loaded[name]; reject(new Error('Could not load the scanner. Check your connection once, then it works offline.')); };
+        document.head.appendChild(el);
+      });
+    }
+    return this._loaded[name];
+  },
+
+  /** Size the photo for OCR, flatten the lighting and wipe table borders, which otherwise confuse the reader. */
+  async _prepare(blob) {
+    const bmp = await createImageBitmap(blob);
+    const longest = Math.max(bmp.width, bmp.height);
+    const k = longest > 2600 ? 2600 / longest : longest < 1500 ? 1500 / longest : 1;     // not too big (slow), not too small (blurry)
+    const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bmp, 0, 0, w, h);
+    let out = c;
+    try {
+      const angle = this.skewAngle(c);                                               // phone photos are rarely square to the page
+      if (Math.abs(angle) >= 0.3) {
+        out = document.createElement('canvas');
+        out.width = w; out.height = h;
+        const o = out.getContext('2d', { willReadFrequently: true });
+        o.fillStyle = '#fff'; o.fillRect(0, 0, w, h);
+        o.translate(w / 2, h / 2); o.rotate((-angle * Math.PI) / 180); o.translate(-w / 2, -h / 2);
+        o.drawImage(c, 0, 0);
+      }
+      const img = out.getContext('2d').getImageData(0, 0, w, h);
+      this.binarize(img.data, w, h);
+      out.getContext('2d').putImageData(img, 0, 0);
+    } catch (err) { console.warn('Scan: clean-up skipped', err); }                 // fall back to the plain image
+    return out;
+  },
+
+  /** Tilt of the text lines in degrees (-5..5): the angle that makes the rows of dark pixels most distinct. */
+  skewAngle(canvas) {
+    const k = 480 / Math.max(canvas.width, canvas.height);
+    const w = Math.max(1, Math.round(canvas.width * k)), h = Math.max(1, Math.round(canvas.height * k));
+    const t = document.createElement('canvas');
+    t.width = w; t.height = h;
+    const tc = t.getContext('2d', { willReadFrequently: true });
+    tc.drawImage(canvas, 0, 0, w, h);
+    const d = tc.getImageData(0, 0, w, h).data;
+    let total = 0;
+    for (let i = 0; i < w * h; i++) total += d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+    const cut = (total / (w * h)) * 0.8, pts = [];
+    for (let i = 0; i < w * h; i++) if (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114 < cut) pts.push([i % w, (i / w) | 0]);
+    if (pts.length < 50) return 0;
+    let best = 0, bestScore = -1;
+    for (let a = -5; a <= 5.001; a += 0.25) {
+      const sin = Math.sin((a * Math.PI) / 180), cos = Math.cos((a * Math.PI) / 180);
+      const hist = new Float64Array(h * 2 + 2);
+      for (const [x, y] of pts) hist[Math.max(0, Math.min(h * 2, Math.round(y * cos - x * sin) + h / 2 | 0))]++;
+      let score = 0;
+      for (const v of hist) score += v * v;
+      if (score > bestScore) { bestScore = score; best = a; }
+    }
+    return best;
+  },
+
+  /** In place: grayscale, local-contrast threshold (copes with shadows), then erase long straight lines. */
+  binarize(d, w, h) {
+    const g = new Uint8Array(w * h);
+    for (let i = 0, n = w * h; i < n; i++) g[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) | 0;
+    // local mean via integral image
+    const W = w + 1, sum = new Float64Array(W * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let row = 0;
+      for (let x = 0; x < w; x++) { row += g[y * w + x]; sum[(y + 1) * W + x + 1] = sum[y * W + x + 1] + row; }
+    }
+    const r = Math.max(8, Math.round(Math.min(w, h) / 40));
+    const dark = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+        const area = (x1 - x0) * (y1 - y0);
+        const mean = (sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0]) / area;
+        dark[y * w + x] = g[y * w + x] < mean * 0.85 ? 1 : 0;
+      }
+    }
+    // erase long horizontal and vertical runs (table borders); characters are never this long
+    const minRun = Math.max(40, Math.round(Math.min(w, h) * 0.05));
+    const wipe = (start, step, len, stepAcross) => {
+      let run = 0;
+      for (let i = 0; i <= len; i++) {
+        const v = i < len ? dark[start + i * step] : 0;
+        if (v) run++;
+        else {
+          if (run >= minRun) for (let t = i - run; t < i; t++) for (let a = -1; a <= 1; a++) {
+            const idx = start + t * step + a * stepAcross;
+            if (idx >= 0 && idx < dark.length) dark[idx] = 0;
+          }
+          run = 0;
+        }
+      }
+    };
+    for (let y = 0; y < h; y++) wipe(y * w, 1, w, w);
+    for (let x = 0; x < w; x++) wipe(x, w, h, 1);
+    for (let i = 0, n = w * h; i < n; i++) { const v = dark[i] ? 0 : 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  },
+
+  async _ocr(source, onStatus) {
+    await this._script('tesseract.min.js');
+    if (!this._worker) {
+      this._worker = await Tesseract.createWorker('eng', 1, {
+        workerPath: this.BASE + 'worker.min.js',
+        corePath: this.BASE,
+        langPath: this.BASE,
+        gzip: true,
+        logger: m => { if (m.status === 'recognizing text') onStatus?.(`Reading… ${Math.round(m.progress * 100)}%`); },
+      });
+      await this._worker.setParameters({ preserve_interword_spaces: '1', tessedit_pageseg_mode: '6' });
+    }
+    const { data } = await this._worker.recognize(source);
+    return data.text || '';
+  },
+
+  async _pdf(file, onStatus) {
+    await this._script('pdf.min.js');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = this.BASE + 'pdf.worker.min.js';
+    const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pages = Math.min(doc.numPages, 10);
+    let out = '';
+    for (let n = 1; n <= pages; n++) {
+      onStatus?.(`Reading page ${n} of ${pages}…`);
+      const page = await doc.getPage(n);
+      const content = await page.getTextContent();
+      const rows = new Map();                                   // group text pieces by their line (y position)
+      content.items.forEach(it => {
+        const y = Math.round(it.transform[5] / 3);
+        (rows.get(y) || rows.set(y, []).get(y)).push(it);
+      });
+      const text = [...rows.entries()].sort((a, b) => b[0] - a[0])
+        .map(([, its]) => its.sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(' ')).join('\n');
+      if (text.replace(/\s/g, '').length > 30) { out += text + '\n'; continue; }
+      const vp = page.getViewport({ scale: 2.5 });               // a scanned PDF: no text layer, so read the picture
+      const c = document.createElement('canvas');
+      c.width = vp.width; c.height = vp.height;
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      out += (await this._ocr(await this._prepare(c), s => onStatus?.(`Page ${n} of ${pages}: ${s}`))) + '\n';
+    }
+    return out;
+  },
+
+  /** File (image or PDF) to recognised text. */
+  async read(file, onStatus) {
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+    if (isPdf) return this._pdf(file, onStatus);
+    onStatus?.('Preparing image…');
+    const canvas = await this._prepare(file);
+    onStatus?.('Starting the reader (first time takes a moment)…');
+    return this._ocr(canvas, onStatus);
+  },
+
+  // ── Review dialog ──
+  rows: [],
+
+  open() {
+    this.rows = [];
+    this._show('pick');
+    document.getElementById('scan-modal').hidden = false;
+  },
+  close() {
+    document.getElementById('scan-modal').hidden = true;
+    document.getElementById('scan-file').value = '';
+  },
+
+  _show(step) {
+    ['pick', 'busy', 'review'].forEach(n => document.getElementById(`scan-${n}`).classList.toggle('hidden', n !== step));
+  },
+
+  async handleFile(file) {
+    if (!file) return;
+    const status = document.getElementById('scan-status');
+    this._show('busy');
+    status.textContent = 'Loading…';
+    try {
+      const text = await this.read(file, s => { status.textContent = s; });
+      document.getElementById('scan-raw').value = text;
+      this.rows = ScanParser.parse(text, State.scale, State.courses);
+      this._renderReview();
+      this._show('review');
+    } catch (err) {
+      console.error('Scan error:', err);
+      this._show('pick');
+      UI.toast(err.message || 'Could not read that file', 'error');
+    }
+  },
+
+  _renderReview() {
+    const body = document.getElementById('scan-rows');
+    const grades = Object.entries(GRADE_SCALES[State.scale].grades).sort((a, b) => b[1] - a[1]).map(([g]) => g);
+    const esc = t => UI._escape(t);
+    document.getElementById('scan-empty').classList.toggle('hidden', this.rows.length > 0);
+    document.getElementById('scan-table-wrap').classList.toggle('hidden', this.rows.length === 0);
+    body.innerHTML = this.rows.map((r, i) => `
+      <tr data-i="${i}" class="${r.issues.length ? 'scan-warn' : ''}">
+        <td><input type="checkbox" class="scan-inc" aria-label="Include row ${i + 1}" ${r.include ? 'checked' : ''}></td>
+        <td><input class="field-input scan-title" placeholder="Title" aria-label="Title, row ${i + 1}" value="${esc(r.title)}"></td>
+        <td><input class="field-input scan-code" placeholder="Code" aria-label="Code, row ${i + 1}" value="${esc(r.code)}"></td>
+        <td><input class="field-input scan-unit" placeholder="Units" type="number" min="0" max="20" step="1" inputmode="numeric" aria-label="Units, row ${i + 1}" value="${esc(r.unit)}"></td>
+        <td><select class="field-input scan-grade" aria-label="Grade, row ${i + 1}"><option value="">—</option>${grades.map(g => `<option ${g === r.grade ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></td>
+        <td class="scan-note">${esc(r.issues.join('; '))}</td>
+      </tr>`).join('');
+    this._count();
+  },
+
+  _collect() {
+    return [...document.querySelectorAll('#scan-rows tr')].map(tr => ({
+      include: tr.querySelector('.scan-inc').checked,
+      title: tr.querySelector('.scan-title').value.trim(),
+      code: tr.querySelector('.scan-code').value.trim(),
+      unit: tr.querySelector('.scan-unit').value.trim(),
+      grade: tr.querySelector('.scan-grade').value,
+    }));
+  },
+
+  _count() {
+    const ready = this._collect().filter(r => r.include && r.unit && r.grade).length;
+    const btn = document.getElementById('scan-add');
+    btn.disabled = ready === 0;
+    btn.textContent = ready ? `Add ${ready} course${ready !== 1 ? 's' : ''}` : 'Add courses';
+  },
+
+  commit() {
+    const chosen = this._collect().filter(r => r.include && r.unit && r.grade)
+      .map(r => ({ title: r.title, code: r.code, unit: r.unit, grade: r.grade }));
+    if (!chosen.length) return;
+    Import.addCourses(chosen);
+    UI.toast(`${chosen.length} course${chosen.length !== 1 ? 's' : ''} added from your scan. Check them before saving.`, 'success');
+    this.close();
+  },
+
+  init() {
+    document.getElementById('scan-btn')?.addEventListener('click', () => this.open());
+    document.getElementById('scan-close')?.addEventListener('click', () => this.close());
+    document.getElementById('scan-cancel')?.addEventListener('click', () => this.close());
+    document.getElementById('scan-file')?.addEventListener('change', e => this.handleFile(e.target.files[0]));
+    document.getElementById('scan-add')?.addEventListener('click', () => this.commit());
+    const body = document.getElementById('scan-rows');
+    body?.addEventListener('input', () => this._count());
+    body?.addEventListener('change', () => this._count());
   },
 };
 
@@ -3082,6 +3416,8 @@ function wireEvents() {
 
     /* ── Honours bonus toggle (#9) ── */
     document.getElementById('weighted-toggle')?.addEventListener('change', e => onWeightedToggle(e.target.checked));
+
+    Scan.init();
 
     /* ── Privacy notice (#17) ── */
     const privacyModal = document.getElementById('privacy-modal');
