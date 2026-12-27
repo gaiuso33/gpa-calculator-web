@@ -20,11 +20,12 @@ Everything is kept in your browser's `localStorage`, on the device you are using
 | `gpapro_repeat_rule`, `gpapro_weighted` | Your retake rule and honours-bonus setting |
 | `gpapro_theme`, `gpapro_card_opts`, `gpa_shortcuts_shown` | Light/dark choice, which items you show on the share image, and whether the shortcuts hint was shown |
 
-The service worker also keeps a copy of the app's own files (HTML, CSS, JavaScript, fonts, icons) so it works offline. No personal data is in that cache.
+The service worker also keeps a copy of the app's own files (HTML, CSS, JavaScript, fonts, icons, and, once you have used scanning, the scanner files) so it works offline. No personal data is in that cache.
 
 ## What leaves your device
 
 - **Nothing from the calculator.** The app makes no network requests of its own for your data. The PDF library and fonts are bundled with the app rather than loaded from other companies.
+- **Result scanning stays on your device.** The photo or PDF you pick is read by text-recognition code that runs in your browser (the code is bundled with the app and downloaded from the same site the first time you scan). The image and the text it produces are not uploaded, and neither is kept after you close the dialog; only the courses you choose to add reach the page.
 - **Files you choose to export.** CSV, PDF, backup and share-image files are created on your device and saved where you choose. What you do with them afterwards is up to you.
 - **Normal web hosting.** The app is a static website. Whoever hosts it (currently GitHub Pages) can see standard connection details, such as your IP address and the browser you use, when you load the page, as any website host can. That is governed by the host's own policy, and the app has no access to it.
 

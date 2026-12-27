@@ -15,6 +15,7 @@ Calculate your GPA, track it across semesters, and plan the grades you need to r
 **Track**
 - **Course status:** besides a letter grade, a course can be marked **Pass (P/F)**, **Audit / non-credit**, **Withdrawn** or **In progress** from the Grade dropdown. These never affect GPA; their units are shown separately under Total Units. If any course is *In progress*, the target planner uses those as the planned courses. Imports accept a `Status` column, or `P`, `W`, `IP`, `AU` in the grade column. Exports and saved-semester views show each course's status
 - **Honours bonus:** switch on *Honours bonus* above the course list to give a graded course extra grade points (0 to 2, e.g. +1 for a weighted course). The bonus is added to that course's grade points in the GPA, CGPA, saved semesters and exports; courses with a status (P/F, audit, withdrawn, in progress) ignore it. Imports accept a `Bonus` column (or a `bonus` key in JSON), and the setting is remembered between visits.
+- **Scan a result sheet:** the 📷 *Scan* button reads a photo or PDF of your results (Tesseract.js and PDF.js, bundled in `assets/vendor/ocr/`, everything runs on the device). A text PDF is read almost instantly; photos and scanned PDFs go through on-device OCR. You always review and correct the rows before anything is added, and rows with doubtful grades start unticked. Works best with a flat, well-lit, square-on photo. The reader (about 12 MB) loads only the first time you scan and is then cached for offline use.
 - **Trend chart:** with two or more saved semesters on the active scale, Semester History shows a GPA and CGPA line chart (a text table is one click away). Scales are never mixed.
 - **What-if mode:** the 🧪 *What-if* button lets you change grades to see the effect on your GPA without saving. While it is on, autosave and Save Semester are paused and a banner shows the difference from your real GPA. *Revert & exit* restores your courses; *Keep changes* keeps the edits.
 - **Transcript export:** one CSV or PDF with every saved semester on the active scale, each course, per-semester and running cumulative GPA, CGPA and classification. It follows the retake rule (a superseded attempt is listed but marked not counted), and notes any semesters left out because they use another scale
@@ -143,7 +144,7 @@ gpa-calculator-web/
 │   ├── app.js              All application logic (modules described below)
 │   └── pwa.js              Service worker registration and install button
 ├── assets/
-│   ├── vendor/             jsPDF and jsPDF-AutoTable (with licences)
+│   ├── vendor/             jsPDF and jsPDF-AutoTable; ocr/ holds the scanner (Tesseract.js, PDF.js, English data) with licences
 │   └── fonts/              Sora and Plus Jakarta Sans, latin subset (with licences)
 ├── icons/                  App icons (including a maskable icon)
 ├── scripts/build.js        Copies shippable files into dist/

@@ -143,7 +143,7 @@
           <h2 class="section-title">Courses</h2>
           <span class="course-count" id="course-count">0 courses</span>
         </div>
-        <div style="display: flex; gap: 8px;">
+        <div class="course-toolbar" style="display: flex; gap: 8px;">
           <label class="scale-pill" style="padding:3px 10px">
             <span class="scale-label" style="display:inline">Retakes</span>
             <select id="repeat-rule" class="scale-select" aria-label="How to count repeated courses">
@@ -157,6 +157,9 @@
             <span class="scale-label" style="display:inline">Honours bonus</span>
           </label>
           <button class="btn btn-outline btn-sm" id="whatif-btn" type="button" aria-pressed="false" title="Try different grades without saving anything">🧪 What-if</button>
+          <button class="btn btn-outline btn-sm" id="scan-btn" type="button" aria-label="Scan a result sheet photo or PDF">
+            <span aria-hidden="true">📷</span> Scan
+          </button>
           <button class="btn btn-outline btn-sm" id="import-btn" aria-label="Import courses from CSV or JSON">
             <span aria-hidden="true">📥</span> Import
           </button>
@@ -266,7 +269,7 @@
           <h2 class="section-title">Semester History</h2>
           <span class="course-count" id="history-count">0 saved</span>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div class="course-toolbar" style="display:flex; gap:8px;">
           <button class="btn btn-outline btn-sm" id="transcript-csv-btn" title="All saved semesters on the active scale, with CGPA, as CSV">Transcript CSV</button>
           <button class="btn btn-outline btn-sm" id="transcript-pdf-btn" title="All saved semesters on the active scale, with CGPA, as PDF">Transcript PDF</button>
           <button class="btn btn-outline btn-sm" id="backup-btn">⬇ Backup</button>
@@ -426,6 +429,43 @@
     </div>
   </div>
   <!-- ===========================
+       SCAN RESULT SHEET MODAL (#16)
+  ============================ -->
+  <div class="modal-overlay" id="scan-modal" role="dialog" aria-modal="true" aria-labelledby="scan-title" hidden>
+    <div class="modal scan-modal">
+      <h3 class="modal-title" id="scan-title">📷 Scan a result sheet</h3>
+
+      <div id="scan-pick">
+        <p class="modal-desc">Pick a photo or PDF of your result. It is read on this device and never uploaded. You review everything before it is added.</p>
+        <label class="btn btn-primary scan-pick-btn" for="scan-file">Choose photo or PDF</label>
+        <input type="file" id="scan-file" class="sr-only" accept="image/*,application/pdf" />
+        <p class="scan-tip">Tips: good light, hold the phone square to the page, and fill the frame. The first scan downloads the reader (about 12&nbsp;MB), then it works offline.</p>
+      </div>
+
+      <div id="scan-busy" class="hidden" role="status" aria-live="polite">
+        <p class="modal-desc" id="scan-status">Loading…</p>
+      </div>
+
+      <div id="scan-review" class="hidden">
+        <p class="modal-desc">Check each row. Fix anything the reader got wrong, and untick rows you don't want. Rows missing units or a grade are not added until you fill them in.</p>
+        <p id="scan-empty" class="scan-tip hidden">No courses were recognised. Try a clearer photo, or add them by hand.</p>
+        <div id="scan-table-wrap" class="scan-table-wrap">
+          <table class="scan-table">
+            <thead><tr><th scope="col">Add</th><th scope="col">Title</th><th scope="col">Code</th><th scope="col">Units</th><th scope="col">Grade</th><th scope="col">Notes</th></tr></thead>
+            <tbody id="scan-rows"></tbody>
+          </table>
+        </div>
+        <details class="scan-raw"><summary>Show recognised text</summary><textarea id="scan-raw" class="field-input" rows="6" readonly></textarea></details>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="scan-cancel" type="button">Cancel</button>
+        <button class="btn btn-primary" id="scan-add" type="button" disabled>Add courses</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===========================
        PRIVACY MODAL (#17)
   ============================ -->
   <div class="modal-overlay" id="privacy-modal" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title" hidden>
@@ -435,7 +475,7 @@
       <ul class="privacy-list">
         <li><strong>Stored on your device:</strong> saved semesters, your unsaved draft, your grading scale and settings (browser <code>localStorage</code>).</li>
         <li><strong>Sent nowhere:</strong> no analytics, no ads, no third-party requests. The PDF library and fonts are bundled.</li>
-        <li><strong>Files you export</strong> (CSV, PDF, backup, share image) are created on your device and go where you save them.</li>
+        <li><strong>Files you export</strong> (CSV, PDF, backup, share image) are created on your device and go where you save them. <strong>Scanned result sheets</strong> are read on your device too and are never uploaded.</li>
         <li><strong>The web host</strong> can see normal connection details (such as your IP address) when you load the page, like any website.</li>
         <li><strong>Delete it all:</strong> clear this site's data in your browser settings, or delete semesters from History. We cannot recover it for you, so use Backup.</li>
         <li><strong>If accounts are ever added,</strong> this notice and the full policy (<code>PRIVACY.md</code> in the project repository) will be updated before they ship.</li>
